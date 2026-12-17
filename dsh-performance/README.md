@@ -1,0 +1,85 @@
+# dsh-performance
+
+Cross-session, per-model, and per-turn performance observability plugin for **DeepSeek Harness (DSH)**.
+
+Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT, output throughput, turn E2E, token & cache breakdowns, activity trends, and per-model comparisons across all local sessions — without intercepting model traffic or altering session logs.
+
+---
+
+## Features (v0.2.0)
+
+- **Hero KPI Cards with Period-over-Period Comparison**: Defaults to **Today** (`今日`) and compares **Today / 7d / 30d** against the matching elapsed previous window (e.g. yesterday same period) with directional delta arrows (`↑ / ↓`) and baseline values. Displays total tokens (with stacked cache-read / uncached / output bar), completed requests (with usage-reporting-rate pill), cache hit rate gauge, and average ISL / OSL — with instant floating tooltips on bars, deltas, and badges.
+- **Activity & Latency Trend Chart**: Pure-SVG interactive chart supporting **Tokens**, **Requests**, **TTFT**, and **Cache hit rate**, automatically bucketed **hourly** (Today), **daily** (7d / 30d), or **weekly** (spans > 60 days) in the browser's local timezone.
+- **Token & Execution Time Breakdown**: SVG donut chart (`cacheRead`, `uncachedInput + cacheWrite`, `output`, plus `reasoningTokens` callout when reported) paired with an execution time split bar (**Prefill / TTFT**, **Decode**, **Tool execution**).
+- **Tabbed Latency & Model Comparison**: Switches cleanly between **Performance & latency** (`P50 / P90 / P95` percentiles with visual P50→P95 spread bars and sample coverage) and **Model comparison** (`provider + model` share strip, sorting, and one-click overview filtering).
+- **Sessions Table with Model Tracking & Pagination**: Displays the primary model (plus `+N` badge when a session switched models), folder name, running indicator, subagent badge, tokens, cache hit rate, TTFT, and E2E; supports search (title, directory, or model), model filter, sorting, hiding subagents, and `10 / 20 / 50` rows-per-page pagination.
+- **Session Detail Drill-Down**: Per-session KPIs, execution time split, multi-model breakdown card (when a session used multiple models), per-turn metrics (with **Current range / All turns** switch), and expandable per-step table showing the exact model, latency, decode time, tokens, cache hit rate, tool time, and retries for each step.
+- **Bilingual & Theme-Native**: Built-in English and Simplified Chinese UI dictionaries (`locale` service) and zero external UI dependencies — styled strictly with DSH's `--dsw-*` CSS variables for seamless light/dark mode support.
+
+---
+
+## Metric Definitions
+
+- **Request**: A completed model step (an `assistant/message` that was not interrupted). Retries inside the step are recorded on that request rather than double-counted.
+- **Model attribution**: Determined per step from `request/header` (`header.config.provider`, `header.config.model`, `reasoningEffort`) and `model/selection`. Pre-fork `request/header` / `model/selection` events still seed the active model for child sessions while excluding inherited turns from counts.
+- **TTFT**: Step start (`step/start`) to the first streamed token (`assistant/attempt` or `assistant/message`), across retries. Turn-level TTFT starts at `turn/start`.
+- **TPOT & Output Speed**: `decodeMs = assistant/message.time - firstTokenTime`. `TPOT = decodeMs / outputTokens` (token-weighted in aggregates); `Output speed = totalOutputTokens / totalDecodeSeconds`.
+- **Turn E2E**: `turn/start` → `turn/end` for normally ended turns (`completed` or `max-tokens`). Queue wait before `turn/start` is not logged and is not included.
+- **Input Tokens & Cache Hit Rate**: `promptTokens = inputTokens + cacheReadTokens + cacheWriteTokens`. `cacheHitRate = cacheReadTokens / promptTokens`.
+- **Usage Reporting & TPOT Coverage**: `usageCoverage = usageRequests / completedRequests` (requests carrying provider-reported usage); `tpotCoverage = tpotCovered / usageRequests`. Only completed requests reporting provider usage enter token totals and ISL/OSL averages.
+- **Tool Time**: Union of `tool/call` → `tool/result` intervals within each step so parallel tool calls count once.
+- **Window Attribution**: Request metrics use `step/start`; turn E2E uses `turn/start`. Boundary-spanning turns in session detail include only in-window steps and mark turn-level E2E/TTFT as empty when clipped.
+
+---
+
+## Data Source & Privacy
+
+- Registers a host-only, incrementally folded session projection (`perfTurns`, state v2) on DSH's `sessionProjections` service and exposes two authenticated POST routes (`/api/dsh-performance/overview` and `/api/dsh-performance/session`).
+- Derives all statistics strictly from durable local session events (`turn/*`, `step/*`, `request/header`, `model/selection`, `assistant/attempt`, `assistant/message`, `tool/call`, `tool/result`).
+- Read-only: never intercepts LLM calls, modifies prompts, appends events, or sends data off the machine.
+
+---
+
+## Installation & Verification
+
+### Run Tests
+
+```bash
+node --test test/*.test.js
+```
+
+### Install into a DSH profile
+
+Add this repository directory as a linked local plugin in DSH Plugin Manager (requires DSH `^0.3.0-rc.3`).
+
+### Project Structure
+
+```text
+dsh-performance/
+├── index.js            # Host Cordis plugin: perfTurns projection & authenticated read routes
+├── metrics.js          # Pure projection fold, model tracking, trend bucketing & aggregations
+├── client.js           # Web client panel: SVG charts, model comparison, sessions & turn drill-down
+├── cordis.patch.yml    # DSH bundle patch entry
+├── package.json        # Plugin manifest & DSH capability declarations
+├── icon.svg            # Sidebar icon
+├── locale/
+│   ├── en.json         # Plugin Manager metadata (English)
+│   └── zh.json         # Plugin Manager metadata (Simplified Chinese)
+└── test/
+    └── metrics.test.js # Unit tests for fold, models, fork inheritance, windows & trends
+```
+
+---
+
+## Limitations
+
+- Queue wait before `turn/start` and browser render latency are not in session logs, so they are excluded from E2E.
+- Providers/adapters that omit `usage` or intermediate stream chunk timestamps leave gaps reflected in `usageCoverage` and `tpotCoverage`.
+- Cancelled/interrupted steps are counted separately and excluded from latency percentiles and token totals.
+- Both read routes are served only through DSH's authenticated connection (`ctx.connection.fetch`), returning all readable Host sessions without per-session remote-access grant filtering.
+
+---
+
+## License
+
+[MIT](LICENSE) © 2026 taosyntax
