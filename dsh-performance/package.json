@@ -1,0 +1,60 @@
+{
+  "name": "dsh-performance",
+  "version": "0.2.0",
+  "description": "Cross-session, per-model, and per-turn performance analytics for DeepSeek Harness: TTFT, TPOT, E2E, tokens, cache hit rate, trend charts, and latency percentiles from local session logs.",
+  "license": "MIT",
+  "author": "taosyntax",
+  "homepage": "https://github.com/taosyntax/harness-plugins/tree/main/dsh-performance#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taosyntax/harness-plugins.git",
+    "directory": "dsh-performance"
+  },
+  "bugs": {
+    "url": "https://github.com/taosyntax/harness-plugins/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "performance",
+    "metrics",
+    "observability"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "metrics.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.3"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  }
+}

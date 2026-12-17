@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Performance insights",
+    "description": "Open Performance in the left sidebar to inspect cross-session, per-model, and per-turn latency, throughput, and cache metrics over today, the last 7 days, the last 30 days, or all time. Includes activity and latency trend charts, token and execution-time breakdowns, interactive provider/model comparison and filtering, P50/P90/P95 percentiles for TTFT/TPOT/model time/E2E, and session/turn/step drill-downs with per-step model tracking. Reads local session logs only and uploads nothing; inherited fork history is not double-counted. Disabling the plugin only removes the sidebar panel and never alters sessions or logs."
+  }
+}
