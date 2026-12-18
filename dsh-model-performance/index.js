@@ -24,7 +24,15 @@ export const inject = [
 ];
 
 const ROUTE_PREFIX = '/api/dsh-model-performance';
-const SCAN_CONCURRENCY = 4;
+const SCAN_CONCURRENCY = 8;
+
+/**
+ * How far before the requested window a Session's last user prompt may be while
+ * the Session can still contribute to the window. A turn that started just
+ * before a boundary can keep producing steps after it, so keep a one-day safety
+ * margin on `summary.updatedAt` (the latest user-prompt timestamp).
+ */
+const WINDOW_PREFILTER_LOOKBACK_MS = 24 * 60 * 60 * 1000;
 
 class HttpError extends Error {
   /**
@@ -164,6 +172,27 @@ async function mapLimit(items, limit, worker, signal) {
 }
 
 /**
+ * Whether a Session summary can contain activity inside `window`.
+ *
+ * `summary.updatedAt` is max(createdAt, lastPromptAt), not the last event time:
+ * a turn that started before a window boundary can still produce steps inside
+ * it. A one-day lookback covers that, running Sessions are always included, and
+ * a missing timestamp is never treated as proof that the Session is idle.
+ */
+export function sessionMayOverlapWindow(
+  summary,
+  window,
+  lookbackMs = WINDOW_PREFILTER_LOOKBACK_MS,
+) {
+  const from = window?.from;
+  if (from === null || from === undefined) return true;
+  if (summary?.running === true) return true;
+  const updatedAt = summary?.updatedAt;
+  if (typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return true;
+  return updatedAt >= from - lookbackMs;
+}
+
+/**
  * Install the host projection and its two read routes.
  * @param {object} ctx - Cordis Host context.
  */
@@ -203,9 +232,11 @@ export function apply(ctx) {
       return cached.entry;
     }
 
+    // `none` skips folding every other registered projection here. Reading
+    // `perfTurns` below folds only that unit on demand through its state cell.
     const observation = await ctx.sessionQuery.observeSession(summary.sessionId, {
       signal,
-      projectionMode: 'all',
+      projectionMode: 'none',
     });
     try {
       const stateEntry = ctx.sessionData.getState(observation.data, PROJECTION_KEY);
@@ -234,7 +265,7 @@ export function apply(ctx) {
     }
   };
 
-  const loadEntries = async (signal) => {
+  const loadEntries = async (signal, window) => {
     const listed = await ctx.sessionController.list({}, signal);
     const summaries = Array.isArray(listed?.items) ? listed.items : [];
     const candidates = [];
@@ -253,7 +284,12 @@ export function apply(ctx) {
       if (!activeIds.has(id)) cache.delete(id);
     }
 
-    const results = await mapLimit(candidates, SCAN_CONCURRENCY, async (summary) => {
+    // The default range is Today, yet a full scan reads every historical
+    // Session. Only read candidates whose last prompt can still overlap the
+    // window; the rest cannot contribute a step or turn inside it.
+    const scoped = candidates.filter((summary) => sessionMayOverlapWindow(summary, window));
+
+    const results = await mapLimit(scoped, SCAN_CONCURRENCY, async (summary) => {
       try {
         return { ok: true, entry: await readEntry(summary, signal) };
       } catch (error) {
@@ -269,7 +305,12 @@ export function apply(ctx) {
       if (result.ok) entries.push(result.entry);
       else failed += 1;
     }
-    return { entries, scanned: candidates.length, skippedSessions: skipped + failed };
+    return {
+      entries,
+      scanned: candidates.length,
+      skippedSessions: skipped + failed,
+      sessionsRead: scoped.length,
+    };
   };
 
   const findSummary = async (sessionId, signal) => {
@@ -282,13 +323,14 @@ export function apply(ctx) {
 
   const handleOverview = async (request) => {
     try {
+      const startedAt = Date.now();
       const body = await readJson(request);
       const window = parseWindow(body);
       const compareWindow = parseOptionalCompareWindow(body);
       const modelKey = parseOptionalModelKey(body);
       const tzOffsetMinutes = parseTzOffsetMinutes(body);
       await ensureProjection();
-      const { entries, scanned, skippedSessions } = await loadEntries(request.signal);
+      const { entries, scanned, skippedSessions, sessionsRead } = await loadEntries(request.signal, window);
       const value = buildOverview(entries, window, {
         scannedSessions: scanned,
         skippedSessions,
@@ -296,6 +338,14 @@ export function apply(ctx) {
         tzOffsetMinutes,
         compareWindow,
       });
+      const diagnostics = {
+        elapsedMs: Date.now() - startedAt,
+        sessionsConsidered: scanned,
+        sessionsRead,
+        sessionsIncluded: value.sessions.length,
+      };
+      value.diagnostics = diagnostics;
+      ctx.logger?.debug?.(`dsh-model-performance: overview ${diagnostics.elapsedMs} ms (${sessionsRead}/${scanned} sessions read, ${diagnostics.sessionsIncluded} included)`);
       return ok(value);
     } catch (error) {
       if (request.signal?.aborted) return new Response(null, { status: 499 });
