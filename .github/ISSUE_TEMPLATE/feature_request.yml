@@ -1,0 +1,32 @@
+name: ✨ Feature request / 功能建议
+description: Suggest an idea, metric, or improvement for a plugin. / 建议新功能或改进。
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve? / 想解决什么问题
+      description: Describe the need or the pain point — not just the proposed UI. / 说说遇到的需求或痛点，而不只是方案。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution / 建议方案
+      description: What should the plugin do? Any metric definitions, labels, or interactions you have in mind?
+      placeholder: e.g. Show cache-write tokens separately in the token breakdown.
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered / 考虑过的替代方案
+      description: Existing workarounds or other designs you have tried.
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 补充信息
+      description: Mockups, screenshots, links, affected plugin (e.g. dsh-performance), etc.

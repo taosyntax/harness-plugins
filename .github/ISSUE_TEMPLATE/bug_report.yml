@@ -1,0 +1,76 @@
+name: 🐛 Bug report / 问题反馈
+description: Report something that is broken or behaves unexpectedly. / 反馈异常或 Bug。
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report an issue! Please fill in as much of the form as you can — it makes reproduction much faster.
+        感谢反馈！请尽量填写复现步骤和版本信息，方便定位。
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened? / 发生了什么
+      description: Tell us what you saw and what you expected instead. / 描述实际现象与期望结果。
+      placeholder: e.g. The Performance panel shows no data after switching the range to Today.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      description: A short list of steps that reliably triggers the problem. / 能够稳定复现的步骤。
+      placeholder: |
+        1. Open Performance
+        2. Switch range to Today
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: plugin-version
+    attributes:
+      label: dsh-performance version
+      description: Shown in package.json or the plugin detail page. / 插件版本。
+      placeholder: "0.2.0"
+    validations:
+      required: true
+
+  - type: input
+    id: dsh-version
+    attributes:
+      label: DeepSeek Harness version
+      description: Shown in Settings → About (or run dsh --version). / DSH 版本。
+      placeholder: "0.3.0-rc.3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system / 操作系统
+      multiple: false
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, logs, or error output / 截图、日志或报错
+      description: Drag screenshots here or paste relevant messages. Remove API keys, tokens and private session content first. / 请先移除 Token、密钥和隐私内容。
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context / 补充信息
+      description: Model or provider involved, roughly how many sessions/turns exist, anything else that may help. / 涉及的模型/渠道、大致会话量等。
