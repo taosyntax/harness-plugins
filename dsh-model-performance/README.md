@@ -4,6 +4,8 @@ Cross-session, per-model, and per-turn performance observability plugin for **De
 
 Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT, output throughput, turn E2E, token & cache breakdowns, activity trends, and per-model comparisons across all local sessions — without intercepting model traffic or altering session logs.
 
+![Performance overview](assets/screenshot-1.png)
+
 ---
 
 ## Features (v0.2.0)
