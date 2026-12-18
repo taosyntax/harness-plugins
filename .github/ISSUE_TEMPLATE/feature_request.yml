@@ -29,4 +29,4 @@ body:
     id: context
     attributes:
       label: Additional context / 补充信息
-      description: Mockups, screenshots, links, affected plugin (e.g. dsh-performance), etc.
+      description: Mockups, screenshots, links, affected plugin (e.g. dsh-model-performance), etc.

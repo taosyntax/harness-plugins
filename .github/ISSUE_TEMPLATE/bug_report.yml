@@ -34,7 +34,7 @@ body:
   - type: input
     id: plugin-version
     attributes:
-      label: dsh-performance version
+      label: dsh-model-performance version
       description: Shown in package.json or the plugin detail page. / 插件版本。
       placeholder: "0.2.0"
     validations:

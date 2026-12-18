@@ -1,14 +1,14 @@
 {
-  "name": "dsh-performance",
+  "name": "dsh-model-performance",
   "version": "0.2.0",
   "description": "Cross-session, per-model, and per-turn performance analytics for DeepSeek Harness: TTFT, TPOT, E2E, tokens, cache hit rate, trend charts, and latency percentiles from local session logs.",
   "license": "MIT",
   "author": "taosyntax",
-  "homepage": "https://github.com/taosyntax/harness-plugins/tree/main/dsh-performance#readme",
+  "homepage": "https://github.com/taosyntax/harness-plugins/tree/main/dsh-model-performance#readme",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/taosyntax/harness-plugins.git",
-    "directory": "dsh-performance"
+    "directory": "dsh-model-performance"
   },
   "bugs": {
     "url": "https://github.com/taosyntax/harness-plugins/issues"
@@ -16,8 +16,11 @@
   "keywords": [
     "deepseek-harness",
     "dsh-plugin",
+    "model-performance",
     "performance",
     "metrics",
+    "latency",
+    "tokens",
     "observability"
   ],
   "type": "module",

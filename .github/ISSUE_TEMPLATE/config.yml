@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Documentation / 使用文档
-    url: https://github.com/taosyntax/harness-plugins/blob/main/dsh-performance/README.md
+    url: https://github.com/taosyntax/harness-plugins/blob/main/dsh-model-performance/README.md
     about: Installation, metric definitions, and troubleshooting.

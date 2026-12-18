@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-performance',
+  id: 'dsh-model-performance',
   factory(require) {
     const React = require('react');
     const {
@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
     } = React;
     const h = React.createElement;
 
-    const NS = 'dshPerformance';
+    const NS = 'dshModelPerformance';
     const PANEL_ID = 'performance';
     const RANGE_STORAGE_KEY = 'dsh.performance.range.v2';
     const RANGES = ['today', '7d', '30d', 'all'];
@@ -3692,7 +3692,7 @@ window.__ModuleLoader__.load({
         setOverviewError(null);
         const win = rangeWindow(range);
         requestJson(
-          'api/dsh-performance/overview',
+          'api/dsh-model-performance/overview',
           {
             from: win.from,
             to: win.to,
@@ -3708,7 +3708,7 @@ window.__ModuleLoader__.load({
             if (win.compareFrom !== null && value && value.comparison === undefined) {
               try {
                 const prevValue = await requestJson(
-                  'api/dsh-performance/overview',
+                  'api/dsh-model-performance/overview',
                   {
                     from: win.compareFrom,
                     to: win.compareTo,
@@ -3765,7 +3765,7 @@ window.__ModuleLoader__.load({
         setDetailLoading(true);
         setDetailError(null);
         const win = showAll ? { from: null, to: null } : rangeWindow(range);
-        requestJson('api/dsh-performance/session', { sessionId: selectedId, from: win.from, to: win.to }, controller.signal)
+        requestJson('api/dsh-model-performance/session', { sessionId: selectedId, from: win.from, to: win.to }, controller.signal)
           .then((value) => {
             if (!alive || controller.signal.aborted) return;
             setDetail(value);
@@ -4057,7 +4057,7 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx) {
         const t = ctx.locale.bind(NS);
-        ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'dsh-performance: dictionaries');
+        ctx.effect(() => ctx.locale.register(NS, { zh: ZH, en: EN }), 'dsh-model-performance: dictionaries');
         ctx.slots.inject('main', () => ctx.slots.register({
           name: 'main',
           key: PANEL_ID,

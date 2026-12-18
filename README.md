@@ -6,7 +6,7 @@ Plugins and extensions for **DeepSeek Harness (DSH)** and AI agent harnesses.
 
 | Plugin | Version | Description | Docs |
 | --- | --- | --- | --- |
-| [`dsh-performance`](./dsh-performance) | `0.2.0` | Cross-session, per-model, and per-turn performance observability for DeepSeek Harness (TTFT, TPOT, throughput, cache hit rate, activity trends, latency percentiles, and period-over-period comparisons) | [README](./dsh-performance/README.md) |
+| [`dsh-model-performance`](./dsh-model-performance) | `0.2.0` | Cross-session, per-model, and per-turn performance observability for DeepSeek Harness (TTFT, TPOT, throughput, cache hit rate, activity trends, latency percentiles, and period-over-period comparisons) | [README](./dsh-model-performance/README.md) |
 
 ## Install
 
@@ -16,7 +16,7 @@ From the DSH Plugin Manager, add the plugin's GitHub directory, or install it fr
 
 ```bash
 # Replace `web` with your profile name (e.g. `desktop`)
-dsh plugin --profile web add github:taosyntax/harness-plugins#path:/dsh-performance
+dsh plugin --profile web add github:taosyntax/harness-plugins#path:/dsh-model-performance
 ```
 
 You can also clone this repository and link a plugin subdirectory as a local plugin:
@@ -28,7 +28,7 @@ git clone https://github.com/taosyntax/harness-plugins.git
 ### Run Tests
 
 ```bash
-cd dsh-performance
+cd dsh-model-performance
 node --test test/*.test.js
 ```
 

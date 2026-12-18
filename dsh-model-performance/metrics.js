@@ -608,20 +608,20 @@ export function applyPerfEvent(state, event) {
 
 function validateState(value) {
   if (!isObject(value) || value.v !== PROJECTION_STATE_VERSION) {
-    throw new TypeError('dsh-performance: unsupported perfTurns state version');
+    throw new TypeError('dsh-model-performance: unsupported perfTurns state version');
   }
   if (!Number.isSafeInteger(value.inherited) || value.inherited < 0 || !Array.isArray(value.turns)) {
-    throw new TypeError('dsh-performance: malformed perfTurns state');
+    throw new TypeError('dsh-model-performance: malformed perfTurns state');
   }
   if (value.current !== null && !isObject(value.current)) {
-    throw new TypeError('dsh-performance: malformed perfTurns current state');
+    throw new TypeError('dsh-model-performance: malformed perfTurns current state');
   }
   if (
     !optionalStringOrNull(value.activeModel)
     || !optionalStringOrNull(value.activeProvider)
     || !optionalStringOrNull(value.activeReasoningEffort)
   ) {
-    throw new TypeError('dsh-performance: malformed perfTurns route state');
+    throw new TypeError('dsh-model-performance: malformed perfTurns route state');
   }
   return value;
 }

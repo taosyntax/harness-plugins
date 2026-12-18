@@ -1,4 +1,4 @@
-# dsh-performance
+# dsh-model-performance
 
 Cross-session, per-model, and per-turn performance observability plugin for **DeepSeek Harness (DSH)**.
 
@@ -34,7 +34,7 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ## Data Source & Privacy
 
-- Registers a host-only, incrementally folded session projection (`perfTurns`, state v2) on DSH's `sessionProjections` service and exposes two authenticated POST routes (`/api/dsh-performance/overview` and `/api/dsh-performance/session`).
+- Registers a host-only, incrementally folded session projection (`perfTurns`, state v2) on DSH's `sessionProjections` service and exposes two authenticated POST routes (`/api/dsh-model-performance/overview` and `/api/dsh-model-performance/session`).
 - Derives all statistics strictly from durable local session events (`turn/*`, `step/*`, `request/header`, `model/selection`, `assistant/attempt`, `assistant/message`, `tool/call`, `tool/result`).
 - Read-only: never intercepts LLM calls, modifies prompts, appends events, or sends data off the machine.
 
@@ -47,15 +47,15 @@ Requires DeepSeek Harness `^0.3.0-rc.3`.
 ### Install into a DSH profile
 
 From the DSH Plugin Manager, add the plugin's GitHub directory
-(`https://github.com/taosyntax/harness-plugins/tree/main/dsh-performance`), or
+(`https://github.com/taosyntax/harness-plugins/tree/main/dsh-model-performance`), or
 install it from the CLI:
 
 ```bash
 # Replace `web` with your profile name (e.g. `desktop`)
-dsh plugin --profile web add github:taosyntax/harness-plugins#path:/dsh-performance
+dsh plugin --profile web add github:taosyntax/harness-plugins#path:/dsh-model-performance
 ```
 
-For a local checkout, add the `dsh-performance` directory as a linked local
+For a local checkout, add the `dsh-model-performance` directory as a linked local
 plugin in Plugin Manager, or link it into a profile with `dsh plugin add`.
 
 After installing, open **Performance** (`性能分析`) in the left sidebar.
@@ -69,7 +69,7 @@ node --test test/*.test.js
 ### Project Structure
 
 ```text
-dsh-performance/
+dsh-model-performance/
 ├── index.js            # Host Cordis plugin: perfTurns projection & authenticated read routes
 ├── metrics.js          # Pure projection fold, model tracking, trend bucketing & aggregations
 ├── client.js           # Web client panel: SVG charts, model comparison, sessions & turn drill-down

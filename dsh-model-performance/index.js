@@ -23,7 +23,7 @@ export const inject = [
   'connection',
 ];
 
-const ROUTE_PREFIX = '/api/dsh-performance';
+const ROUTE_PREFIX = '/api/dsh-model-performance';
 const SCAN_CONCURRENCY = 4;
 
 class HttpError extends Error {
@@ -174,12 +174,12 @@ export function apply(ctx) {
     const pending = ctx.sessionProjections.register(perfTurnsProjection);
     projectionRegistration = pending;
     pending.then(undefined, (error) => {
-      ctx.logger?.warn?.('dsh-performance: projection registration failed:', error);
+      ctx.logger?.warn?.('dsh-model-performance: projection registration failed:', error);
     });
     return () => {
       void pending.then((handle) => handle.dispose(), () => {});
     };
-  }, 'dsh-performance: perfTurns projection');
+  }, 'dsh-model-performance: perfTurns projection');
 
   // Session id -> { updatedAt, live, entry } for cold Sessions whose log has not
   // changed since the last read. Live Sessions are always refreshed.
@@ -258,7 +258,7 @@ export function apply(ctx) {
         return { ok: true, entry: await readEntry(summary, signal) };
       } catch (error) {
         if (signal?.aborted) throw error;
-        ctx.logger?.warn?.(`dsh-performance: skipped Session ${summary.sessionId}:`, error);
+        ctx.logger?.warn?.(`dsh-model-performance: skipped Session ${summary.sessionId}:`, error);
         return { ok: false, error };
       }
     }, signal);
@@ -300,7 +300,7 @@ export function apply(ctx) {
     } catch (error) {
       if (request.signal?.aborted) return new Response(null, { status: 499 });
       if (error instanceof HttpError) return fail(error.status, error.code, error.message);
-      ctx.logger?.warn?.('dsh-performance: overview failed:', error);
+      ctx.logger?.warn?.('dsh-model-performance: overview failed:', error);
       return fail(500, 'internal', error instanceof Error ? error.message : String(error));
     }
   };
@@ -317,7 +317,7 @@ export function apply(ctx) {
     } catch (error) {
       if (request.signal?.aborted) return new Response(null, { status: 499 });
       if (error instanceof HttpError) return fail(error.status, error.code, error.message);
-      ctx.logger?.warn?.('dsh-performance: session detail failed:', error);
+      ctx.logger?.warn?.('dsh-model-performance: session detail failed:', error);
       return fail(500, 'internal', error instanceof Error ? error.message : String(error));
     }
   };
@@ -327,12 +327,12 @@ export function apply(ctx) {
     methods: ['POST'],
     requestBody: 'buffered',
     fetch: handleOverview,
-  }), 'dsh-performance: overview route');
+  }), 'dsh-model-performance: overview route');
 
   ctx.effect(() => ctx.connection.fetch.register({
     path: `${ROUTE_PREFIX}/session`,
     methods: ['POST'],
     requestBody: 'buffered',
     fetch: handleSession,
-  }), 'dsh-performance: session route');
+  }), 'dsh-model-performance: session route');
 }
