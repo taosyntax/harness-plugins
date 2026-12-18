@@ -660,3 +660,91 @@ test('period-over-period comparison calculates deltas and respects modelKey filt
   assert.equal(flatBaseline.comparison.deltas.totalTokens.direction, 'flat');
   assert.equal(flatBaseline.comparison.deltas.totalTokens.pct, 0);
 });
+
+function oneStepState(base, { ttftMs, decodeMs, provider, model, inputTokens = 100, outputTokens = 20, cacheReadTokens = 0 }) {
+  return fold([
+    event(0, 'request/header', base - 1, {
+      reason: 'initial',
+      header: { config: { provider, model } },
+    }),
+    event(1, 'turn/start', base, { turn: 1 }),
+    event(2, 'step/start', base, { turn: 1, step: 1 }),
+    event(3, 'assistant/message', base + ttftMs + decodeMs, {
+      turn: 1,
+      step: 1,
+      stream: [{ type: 'chunk', time: base + ttftMs, chunk: { type: 'text-delta', text: 'a' } }],
+      usage: { inputTokens, outputTokens, cacheReadTokens },
+    }),
+    event(4, 'step/end', base + ttftMs + decodeMs + 10, { turn: 1, step: 1 }),
+    event(5, 'turn/end', base + ttftMs + decodeMs + 20, { turn: 1, reason: { kind: 'completed' } }),
+  ]);
+}
+
+test('overview includes slowest completed requests sorted by model time', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }));
+  const s2 = entry(oneStepState(1000, { ttftMs: 500, decodeMs: 100, provider: 'p2', model: 'm2' }), {
+    sessionId: 's2',
+    title: 'Session two',
+    cwd: '/tmp/other',
+  });
+  const s3 = entry(oneStepState(2000, { ttftMs: 200, decodeMs: 300, provider: 'p2', model: 'm2' }), {
+    sessionId: 's3',
+    title: 'Session three',
+    cwd: '/tmp/other',
+  });
+
+  const overview = buildOverview([s1, s2, s3], ALL);
+  assert.equal(overview.slowRequests.length, 3);
+  assert.deepEqual(overview.slowRequests.map((item) => item.sessionId), ['s1', 's2', 's3']);
+  assert.equal(overview.slowRequests[0].turn, 1);
+  assert.equal(overview.slowRequests[0].step, 1);
+  assert.equal(overview.slowRequests[0].modelMs, 1000);
+  assert.equal(overview.slowRequests[0].ttftMs, 100);
+  assert.equal(overview.slowRequests[0].sessionTitle, 'Session one');
+  assert.equal(overview.slowRequests[0].cwd, '/tmp/project');
+
+  // The model filter narrows the leaderboard as well.
+  const filtered = buildOverview([s1, s2, s3], ALL, { modelKey: 'p1::m1' });
+  assert.equal(filtered.slowRequests.length, 1);
+  assert.equal(filtered.slowRequests[0].sessionId, 's1');
+});
+
+test('overview groups sessions by cwd into a project breakdown', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }));
+  const s2 = entry(oneStepState(1000, { ttftMs: 500, decodeMs: 100, provider: 'p2', model: 'm2' }), {
+    sessionId: 's2',
+    cwd: '/tmp/other',
+  });
+  const s3 = entry(oneStepState(2000, { ttftMs: 200, decodeMs: 300, provider: 'p2', model: 'm2' }), {
+    sessionId: 's3',
+    cwd: '/tmp/other',
+  });
+
+  const overview = buildOverview([s1, s2, s3], ALL);
+  assert.equal(overview.projects.length, 2);
+  const other = overview.projects[0];
+  assert.equal(other.cwd, '/tmp/other');
+  assert.equal(other.sessions, 2);
+  assert.equal(other.requests, 2);
+  assert.equal(other.turns, 2);
+  assert.equal(other.totalTokens, 240);
+  assert.equal(other.requestShare, 2 / 3);
+  assert.equal(other.tokenShare, 240 / 360);
+
+  const project = overview.projects[1];
+  assert.equal(project.cwd, '/tmp/project');
+  assert.equal(project.sessions, 1);
+  assert.equal(project.requests, 1);
+
+  // Model filtering changes the grouped aggregate too.
+  const filtered = buildOverview([s1, s2, s3], ALL, { modelKey: 'p1::m1' });
+  assert.deepEqual(filtered.projects.map((item) => item.cwd), ['/tmp/project']);
+  assert.equal(filtered.projects[0].requests, 1);
+});
+
+test('overview keeps a null cwd as its own project bucket', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }), { cwd: null });
+  const overview = buildOverview([s1], ALL);
+  assert.equal(overview.projects.length, 1);
+  assert.equal(overview.projects[0].cwd, null);
+});

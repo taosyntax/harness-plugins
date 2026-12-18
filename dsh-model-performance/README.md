@@ -8,12 +8,15 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ---
 
-## Features (v0.2.0)
+## Features (v0.3.0)
 
+- **Key takeaways**: An insight strip at the top of the overview summarises the most important facts for the selected window: TTFT change versus the comparison window, the slowest model by first-token latency, the single slowest request, and retry / unfinished / usage-reporting counts.
 - **Hero KPI Cards with Period-over-Period Comparison**: Defaults to **Today** (`今日`) and compares **Today / 7d / 30d** against the matching elapsed previous window (e.g. yesterday same period) with directional delta arrows (`↑ / ↓`) and baseline values. Displays total tokens (with stacked cache-read / uncached / output bar), completed requests (with usage-reporting-rate pill), cache hit rate gauge, and average ISL / OSL — with instant floating tooltips on bars, deltas, and badges.
 - **Activity & Latency Trend Chart**: Pure-SVG interactive chart supporting **Tokens**, **Requests**, **TTFT**, and **Cache hit rate**, automatically bucketed **hourly** (Today), **daily** (7d / 30d), or **weekly** (spans > 60 days) in the browser's local timezone.
 - **Token & Execution Time Breakdown**: SVG donut chart (`cacheRead`, `uncachedInput + cacheWrite`, `output`, plus `reasoningTokens` callout when reported) paired with an execution time split bar (**Prefill / TTFT**, **Decode**, **Tool execution**).
-- **Tabbed Latency & Model Comparison**: Switches cleanly between **Performance & latency** (`P50 / P90 / P95` percentiles with visual P50→P95 spread bars and sample coverage) and **Model comparison** (`provider + model` share strip, sorting, and one-click overview filtering).
+- **Analysis tabs**: **Performance & latency** (`P50 / P90 / P95` percentiles with visual P50→P95 spread bars and sample coverage), **Model comparison** (`provider + model` share strip, sorting, and one-click overview filtering), **Slowest requests**, and **Projects**.
+- **Slowest requests**: the 10 slowest completed requests in the window, sorted by total model time (step start to assistant message). Shows session / turn / step, start time, TTFT, model time, output tokens, cache hit, and retries; clicking a row opens that session with its turn expanded.
+- **Projects**: groups the current window by session working directory (`cwd`) with session count, requests and share, tokens, cache hit, average TTFT, and average turn E2E.
 - **Sessions Table with Model Tracking & Pagination**: Displays the primary model (plus `+N` badge when a session switched models), folder name, running indicator, subagent badge, tokens, cache hit rate, TTFT, and E2E; supports search (title, directory, or model), model filter, sorting, hiding subagents, and `10 / 20 / 50` rows-per-page pagination.
 - **Session Detail Drill-Down**: Per-session KPIs, execution time split, multi-model breakdown card (when a session used multiple models), per-turn metrics (with **Current range / All turns** switch), and expandable per-step table showing the exact model, latency, decode time, tokens, cache hit rate, tool time, and retries for each step.
 - **Bilingual & Theme-Native**: Built-in English and Simplified Chinese UI dictionaries (`locale` service) and zero external UI dependencies — styled strictly with DSH's `--dsw-*` CSS variables for seamless light/dark mode support.

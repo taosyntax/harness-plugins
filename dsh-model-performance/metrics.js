@@ -1078,6 +1078,7 @@ function analyzeEntry(entry, window, filterModelKey = null) {
   const acc = createAccumulator();
   const modelTracker = createModelTracker();
   const allWindowModelTracker = createModelTracker();
+  const slowCandidates = [];
   const hasFilter = typeof filterModelKey === 'string' && filterModelKey !== '';
   let hasActivity = false;
   let lastActivityAt = null;
@@ -1157,6 +1158,27 @@ function analyzeEntry(entry, window, filterModelKey = null) {
       if (hasFilter) recordStepModel(modelTracker, metrics, entry.sessionId);
       if (metrics.completed) {
         addCompletedStep(acc, metrics);
+        slowCandidates.push({
+          sessionId: entry.sessionId,
+          sessionTitle: entry.title ?? null,
+          cwd: entry.cwd ?? null,
+          isSubagent: entry.origin === 'subagent',
+          turn: turn.turn,
+          step: metrics.step,
+          startTime: metrics.startTime,
+          model: metrics.model,
+          provider: metrics.provider,
+          modelKey: metrics.modelKey,
+          reasoningEffort: metrics.reasoningEffort,
+          ttftMs: metrics.ttftMs,
+          tpotMs: metrics.tpotMs,
+          modelMs: metrics.modelMs,
+          outputTokens: metrics.outputTokens,
+          promptTokens: metrics.promptTokens,
+          cacheHitRate: metrics.cacheHitRate,
+          retries: metrics.retries,
+          status: metrics.status,
+        });
       } else {
         acc.retries += metrics.retries;
         if (metrics.interrupted) acc.interruptedSteps += 1;
@@ -1193,6 +1215,7 @@ function analyzeEntry(entry, window, filterModelKey = null) {
     allWindowTokens,
     hasActivity,
     lastActivityAt,
+    slowCandidates,
   };
 }
 
@@ -1427,6 +1450,80 @@ function buildComparison(entries, compareWindow, filterModelKey, final) {
 }
 
 /**
+ * The slowest completed requests in the current window, keyed by total model
+ * time (step start to assistant message). This is a cross-session leaderboard,
+ * so a single slow outlier is visible even when the averages are fine.
+ */
+const SLOW_REQUEST_LIMIT = 10;
+
+function buildSlowRequests(analyses, limit = SLOW_REQUEST_LIMIT) {
+  const candidates = [];
+  for (const analysis of analyses) {
+    for (const candidate of analysis.slowCandidates ?? []) candidates.push(candidate);
+  }
+  candidates.sort((left, right) => (
+    (right.modelMs ?? -1) - (left.modelMs ?? -1)
+    || (right.ttftMs ?? -1) - (left.ttftMs ?? -1)
+    || (right.startTime ?? 0) - (left.startTime ?? 0)
+    || left.sessionId.localeCompare(right.sessionId)
+    || left.turn - right.turn
+    || left.step - right.step
+  ));
+  return candidates.slice(0, limit);
+}
+
+/**
+ * Group the same analysed Sessions by their working directory (cwd). The
+ * aggregate uses the same accumulator as the global overview so averages and
+ * cache-hit numbers stay token-weighted rather than becoming averages of
+ * averages.
+ */
+function buildProjects(analyses) {
+  const buckets = new Map();
+  let totalRequests = 0;
+  let totalTokens = 0;
+  for (const analysis of analyses) {
+    const cwd = analysis.entry.cwd ?? null;
+    let bucket = buckets.get(cwd);
+    if (!bucket) {
+      bucket = { cwd, acc: createAccumulator(), sessions: 0 };
+      buckets.set(cwd, bucket);
+    }
+    bucket.sessions += 1;
+    mergeAccumulator(bucket.acc, analysis.acc);
+    totalRequests += analysis.final.requests;
+    totalTokens += analysis.final.totalTokens;
+  }
+  const projects = [];
+  for (const bucket of buckets.values()) {
+    const final = finalizeAccumulator(bucket.acc);
+    projects.push({
+      cwd: bucket.cwd,
+      sessions: bucket.sessions,
+      requests: final.requests,
+      turns: final.turns,
+      totalTokens: final.totalTokens,
+      promptTokens: final.promptTokens,
+      outputTokens: final.outputTokens,
+      cacheReadTokens: final.cacheReadTokens,
+      cacheHitRate: final.cacheHitRate,
+      avgTtftMs: final.avgTtftMs,
+      avgTpotMs: final.avgTpotMs,
+      avgSpeedTps: final.avgSpeedTps,
+      avgE2eMs: final.avgE2eMs,
+      requestShare: totalRequests > 0 ? final.requests / totalRequests : null,
+      tokenShare: totalTokens > 0 ? final.totalTokens / totalTokens : null,
+    });
+  }
+  projects.sort((left, right) => (
+    right.requests - left.requests
+    || right.totalTokens - left.totalTokens
+    || (left.cwd ?? '').localeCompare(right.cwd ?? '')
+  ));
+  return projects;
+}
+
+/**
  * Aggregate already-folded Session entries into the cross-session overview.
  */
 export function buildOverview(entries, window, meta = {}) {
@@ -1450,6 +1547,8 @@ export function buildOverview(entries, window, meta = {}) {
   for (const analysis of analyses) mergeAccumulator(acc, analysis.acc);
   const final = finalizeAccumulator(acc);
   const models = finalizeModelList(globalModelTracker, unfilteredRequests, unfilteredTokens);
+  const projects = buildProjects(analyses);
+  const slowRequests = buildSlowRequests(analyses);
 
   const sessions = analyses.map(({
     entry,
@@ -1512,6 +1611,8 @@ export function buildOverview(entries, window, meta = {}) {
     },
     composition: compositionOf(final),
     models,
+    projects,
+    slowRequests,
     trend,
     latency: {
       avgTtftMs: final.avgTtftMs,
