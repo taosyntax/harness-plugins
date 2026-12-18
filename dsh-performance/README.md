@@ -42,15 +42,29 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ## Installation & Verification
 
+Requires DeepSeek Harness `^0.3.0-rc.3`.
+
+### Install into a DSH profile
+
+From the DSH Plugin Manager, add the plugin's GitHub directory
+(`https://github.com/taosyntax/harness-plugins/tree/main/dsh-performance`), or
+install it from the CLI:
+
+```bash
+# Replace `web` with your profile name (e.g. `desktop`)
+dsh plugin --profile web add github:taosyntax/harness-plugins#path:/dsh-performance
+```
+
+For a local checkout, add the `dsh-performance` directory as a linked local
+plugin in Plugin Manager, or link it into a profile with `dsh plugin add`.
+
+After installing, open **Performance** (`性能分析`) in the left sidebar.
+
 ### Run Tests
 
 ```bash
 node --test test/*.test.js
 ```
-
-### Install into a DSH profile
-
-Add this repository directory as a linked local plugin in DSH Plugin Manager (requires DSH `^0.3.0-rc.3`).
 
 ### Project Structure
 
@@ -77,6 +91,14 @@ dsh-performance/
 - Providers/adapters that omit `usage` or intermediate stream chunk timestamps leave gaps reflected in `usageCoverage` and `tpotCoverage`.
 - Cancelled/interrupted steps are counted separately and excluded from latency percentiles and token totals.
 - Both read routes are served only through DSH's authenticated connection (`ctx.connection.fetch`), returning all readable Host sessions without per-session remote-access grant filtering.
+
+---
+
+## Feedback
+
+Found a bug or have an idea? Open an issue at
+<https://github.com/taosyntax/harness-plugins/issues> — see the
+[contributing guide](../CONTRIBUTING.md) for details.
 
 ---
 
