@@ -143,6 +143,36 @@ window.__ModuleLoader__.load({
       'models.action.selected': ['Selected', '已选'],
       'models.inOut': ['{in} in · {out} out', '入 {in} · 出 {out}'],
       'models.empty': ['No model metrics recorded.', '暂无模型统计数据。'],
+      'tabs.requests': ['Slowest requests ({count})', '最慢请求 ({count})'],
+      'tabs.projects': ['Projects ({count})', '项目统计 ({count})'],
+      'insights.title': ['Key takeaways', '要点'],
+      'insights.ttftTrend': ['TTFT {current} · {label} {previous} · {change}', 'TTFT {current} · {label} {previous} · {change}'],
+      'insights.ttftOnly': ['TTFT {current} this period', '本期 TTFT {current}'],
+      'insights.slowestModel': ['Slowest first token: {model} · avg {ttft} · P95 {p95}', '首字最慢：{model} · 平均 {ttft} · P95 {p95}'],
+      'insights.slowestRequest': ['Slowest request: {model} · {modelMs} model time · TTFT {ttft}', '最慢请求：{model} · 模型耗时 {modelMs} · TTFT {ttft}'],
+      'insights.quality': ['{retries} retries · {incomplete} unfinished · usage reported {usage}', '重试 {retries} 次 · 未完成 {incomplete} 次 · 用量上报 {usage}'],
+      'insights.viewSlowest': ['View slowest requests', '查看最慢请求'],
+      'slow.empty': ['No completed requests in this range.', '当前时间范围内没有已完成请求。'],
+      'slow.hint': ['Ranked by model time (step start to message). Click a row to open its session.', '按模型耗时排序（step 开始到 message）。点击行打开对应会话。'],
+      'slow.col.model': ['Model', '模型'],
+      'slow.col.session': ['Session', '会话'],
+      'slow.col.start': ['Started', '开始时间'],
+      'slow.col.ttft': ['TTFT', 'TTFT'],
+      'slow.col.modelMs': ['Model time', '模型耗时'],
+      'slow.col.output': ['Output tokens', '输出 Token'],
+      'slow.col.cache': ['Cache hit', '缓存命中'],
+      'slow.col.retries': ['Retries', '重试'],
+      'slow.turnStep': ['Turn {turn} · step {step}', '第 {turn} 轮 · 步骤 {step}'],
+      'projects.title': ['Projects', '项目统计'],
+      'projects.empty': ['No project data in this range.', '当前时间范围内没有项目数据。'],
+      'projects.unknown': ['Unknown project', '未知项目'],
+      'projects.col.project': ['Project', '项目'],
+      'projects.col.sessions': ['Sessions', '会话'],
+      'projects.col.requests': ['Requests & share', '请求与占比'],
+      'projects.col.tokens': ['Tokens', 'Token'],
+      'projects.col.cache': ['Cache hit', '缓存命中'],
+      'projects.col.ttft': ['Avg TTFT', '平均 TTFT'],
+      'projects.col.e2e': ['Avg E2E', '平均 E2E'],
       'perf.title': ['Inference performance and latency', '推理性能与延迟'],
       'perf.ttft': ['TTFT', 'TTFT'],
       'perf.tpot': ['TPOT', 'TPOT'],
@@ -397,6 +427,7 @@ window.__ModuleLoader__.load({
       .dsh-perf-tabs {
         display: inline-flex;
         align-items: center;
+        flex-wrap: wrap;
         gap: 4px;
       }
       .dsh-perf-tab {
@@ -863,6 +894,71 @@ window.__ModuleLoader__.load({
         font-variant-numeric: tabular-nums;
         margin-top: 1px;
       }
+
+      /* Key takeaways */
+      .dsh-perf-insights {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin-bottom: 12px;
+        padding: 10px 16px 11px;
+      }
+      .dsh-perf-insights-title {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding-top: 2px;
+        color: var(--perf-accent);
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .dsh-perf-insights-list {
+        flex: 1 1 auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 22px;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .dsh-perf-insight {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        font-size: 12.5px;
+        line-height: 1.5;
+        font-variant-numeric: tabular-nums;
+      }
+      .dsh-perf-insight-dot {
+        width: 5px;
+        height: 5px;
+        flex: none;
+        border-radius: 50%;
+        background: var(--perf-accent);
+      }
+      .dsh-perf-insight-link {
+        border: 0;
+        background: transparent;
+        color: var(--perf-accent);
+        padding: 0;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .dsh-perf-insight-link:hover { text-decoration: underline; }
+      .dsh-perf-project-path {
+        max-width: 360px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dsh-perf-slow-table { min-width: 1020px; }
+      .dsh-perf-project-table { min-width: 860px; }
 
       /* Tabbed Analysis Card (Latency + Models) */
       .dsh-perf-analysis-card { margin-bottom: 14px; overflow: hidden; }
@@ -2664,12 +2760,17 @@ window.__ModuleLoader__.load({
       compareLabel,
       sample,
       models,
+      slowRequests,
+      projects,
+      onOpenSlowRequest,
       activeModelKey,
       onToggleModel,
       colorMap,
     }) {
       const tipCtx = useContext(TooltipContext);
       const [modelSort, setModelSort] = useState('requests');
+      const slowList = Array.isArray(slowRequests) ? slowRequests : [];
+      const projectList = Array.isArray(projects) ? projects : [];
 
       const sortedModels = useMemo(() => {
         const items = Array.isArray(models) ? [...models] : [];
@@ -2714,6 +2815,99 @@ window.__ModuleLoader__.load({
       const cmpLatency = comparison?.latency;
       const cmpDeltas = comparison?.deltas;
 
+      const slowRows = slowList.map((item, index) => h('tr', {
+        key: `${item.sessionId}-${item.turn}-${item.step}-${index}`,
+        className: 'dsh-perf-session-row',
+        onClick: () => onOpenSlowRequest(item),
+      },
+      h('td', null, h(ModelChip, {
+        t,
+        model: item.model,
+        provider: item.provider,
+        modelKey: item.modelKey,
+        colorMap,
+        extraCount: 0,
+      })),
+      h('td', null,
+        h('button', {
+          type: 'button',
+          className: 'dsh-perf-session-link',
+          onClick: (event) => {
+            event.stopPropagation();
+            onOpenSlowRequest(item);
+          },
+        }, item.sessionTitle || t('sessions.untitled')),
+        h('div', { className: 'dsh-perf-session-sub' },
+          t('slow.turnStep', { turn: item.turn, step: item.step }))),
+      h('td', { className: 'dsh-perf-num' }, formatLocalTime(item.startTime)),
+      h('td', { className: 'dsh-perf-num' }, formatMs(item.ttftMs)),
+      h('td', { className: 'dsh-perf-num' }, formatMs(item.modelMs)),
+      h('td', { className: 'dsh-perf-num' }, formatTokens(item.outputTokens)),
+      h('td', { className: 'dsh-perf-num' }, formatPercent(item.cacheHitRate)),
+      h('td', { className: 'dsh-perf-num' }, formatNumber(item.retries))));
+
+      const slowTab = slowList.length === 0
+        ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('slow.empty'))
+        : h(React.Fragment, null,
+          h('div', {
+            className: 'dsh-perf-card-body dsh-perf-empty-cell',
+            style: { fontSize: '12px', padding: '10px 16px 2px' },
+          }, t('slow.hint')),
+          h('div', { className: 'dsh-perf-table-scroll' },
+            h('table', { className: 'dsh-perf-table dsh-perf-slow-table' },
+              h('thead', null,
+                h('tr', null,
+                  h('th', { scope: 'col' }, t('slow.col.model')),
+                  h('th', { scope: 'col' }, t('slow.col.session')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.start')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.ttft')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.modelMs')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.output')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.cache')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('slow.col.retries')))),
+              h('tbody', null, slowRows))));
+
+      const projectRows = projectList.map((item) => h('tr', { key: item.cwd ?? '__unknown_project__' },
+        h('td', null,
+          h('div', { className: 'dsh-perf-model-cell' },
+            h('span', {
+              className: 'dsh-perf-dot',
+              style: { backgroundColor: colorForModel(`project::${item.cwd ?? ''}`, colorMap) },
+            }),
+            h('div', { className: 'dsh-perf-model-stack' },
+              h('div', {
+                className: 'dsh-perf-model-name',
+                title: item.cwd || t('projects.unknown'),
+                ...tipProps(tipCtx, item.cwd || t('projects.unknown')),
+              }, item.cwd ? pathBasename(item.cwd) : t('projects.unknown')),
+              item.cwd
+                ? h('div', { className: 'dsh-perf-model-sub' },
+                  h('span', { className: 'dsh-perf-provider-tag dsh-perf-project-path' }, item.cwd))
+                : null))),
+        h('td', { className: 'dsh-perf-num' }, formatNumber(item.sessions)),
+        h('td', { className: 'dsh-perf-num' },
+          `${formatNumber(item.requests)}${item.requestShare !== null && item.requestShare !== undefined ? ` · ${(item.requestShare * 100).toFixed(1)}%` : ''}`),
+        h('td', { className: 'dsh-perf-num' }, formatTokens(item.totalTokens)),
+        h('td', { className: 'dsh-perf-num' },
+          h('span', { className: `dsh-perf-tone--${cacheTone(item.cacheHitRate)}` }, formatPercent(item.cacheHitRate))),
+        h('td', { className: 'dsh-perf-num' }, formatMs(item.avgTtftMs)),
+        h('td', { className: 'dsh-perf-num' }, formatMs(item.avgE2eMs))));
+
+      const projectsTab = projectList.length === 0
+        ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('projects.empty'))
+        : h('div', { className: 'dsh-perf-table-scroll' },
+          h('table', { className: 'dsh-perf-table dsh-perf-project-table' },
+            h('thead', null,
+              h('tr', null,
+                h('th', { scope: 'col' }, t('projects.col.project')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.sessions')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.requests')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.tokens')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.cache')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.ttft')),
+                h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.e2e')))),
+            h('tbody', null, projectRows)));
+
       return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card' },
         h('div', { className: 'dsh-perf-card-head' },
           h('div', { className: 'dsh-perf-tabs', role: 'tablist', 'aria-label': t('tabs.label') },
@@ -2730,7 +2924,21 @@ window.__ModuleLoader__.load({
               className: 'dsh-perf-tab',
               'aria-selected': activeTab === 'models',
               onClick: () => onTabChange('models'),
-            }, t('tabs.models', { count: formatNumber(sortedModels.length) }))),
+            }, t('tabs.models', { count: formatNumber(sortedModels.length) })),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-perf-tab',
+              'aria-selected': activeTab === 'requests',
+              onClick: () => onTabChange('requests'),
+            }, t('tabs.requests', { count: formatNumber(slowList.length) })),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-perf-tab',
+              'aria-selected': activeTab === 'projects',
+              onClick: () => onTabChange('projects'),
+            }, t('tabs.projects', { count: formatNumber(projectList.length) }))),
           activeTab === 'models' && sortedModels.length > 0
             ? h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.title') },
               MODEL_SORTS.map((id) => h('button', {
@@ -2828,9 +3036,13 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'dsh-perf-dot', style: { backgroundColor: '#F59E0B' } }),
                     t('perf.spread.p95'))))),
             h(SampleLine, { t, sample, includeSkipped: true }))
-          : sortedModels.length === 0
-            ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('models.empty'))
-            : h(React.Fragment, null,
+          : activeTab === 'requests'
+            ? slowTab
+            : activeTab === 'projects'
+              ? projectsTab
+              : sortedModels.length === 0
+                ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('models.empty'))
+                : h(React.Fragment, null,
               totalShareWeight > 0
                 ? h('div', { className: 'dsh-perf-share-wrap' },
                   h('div', { className: 'dsh-perf-share-head' },
@@ -2973,6 +3185,76 @@ window.__ModuleLoader__.load({
       if (end < total - 1) items.push('...');
       items.push(total);
       return items;
+    }
+
+    function InsightsCard({ t, data, compareLabel, onShowSlowest }) {
+      const { latency, sample, models, comparison } = data;
+      const items = [];
+      const ttftDelta = comparison?.deltas?.avgTtftMs;
+      if (
+        compareLabel
+        && ttftDelta
+        && ttftDelta.pct !== null
+        && ttftDelta.pct !== undefined
+        && Number.isFinite(ttftDelta.pct)
+      ) {
+        items.push(t('insights.ttftTrend', {
+          current: formatMs(latency.avgTtftMs),
+          previous: formatMs(comparison?.latency?.avgTtftMs),
+          label: compareLabel,
+          change: formatDeltaPct(ttftDelta),
+        }));
+      } else if (latency.avgTtftMs !== null && latency.avgTtftMs !== undefined) {
+        items.push(t('insights.ttftOnly', { current: formatMs(latency.avgTtftMs) }));
+      }
+
+      if (Array.isArray(models) && models.length > 1) {
+        let slowestModel = null;
+        for (const item of models) {
+          if (item.avgTtftMs === null || item.avgTtftMs === undefined) continue;
+          if (slowestModel === null || item.avgTtftMs > slowestModel.avgTtftMs) slowestModel = item;
+        }
+        if (slowestModel !== null) {
+          items.push(t('insights.slowestModel', {
+            model: modelLabel(t, slowestModel.model),
+            ttft: formatMs(slowestModel.avgTtftMs),
+            p95: formatMs(slowestModel.p95TtftMs),
+          }));
+        }
+      }
+
+      const incomplete = (sample.unfinishedSteps ?? 0) + (sample.interruptedSteps ?? 0);
+      if ((sample.retries ?? 0) + incomplete > 0) {
+        items.push(t('insights.quality', {
+          retries: formatNumber(sample.retries ?? 0),
+          incomplete: formatNumber(incomplete),
+          usage: formatPercent(sample.usageCoverage),
+        }));
+      }
+
+      const slowestRequest = Array.isArray(data.slowRequests) ? data.slowRequests[0] : null;
+      if (items.length === 0 && slowestRequest === null) return null;
+
+      return h('section', { className: 'dsh-perf-card dsh-perf-insights' },
+        h('span', { className: 'dsh-perf-insights-title' }, t('insights.title')),
+        h('ul', { className: 'dsh-perf-insights-list' },
+          items.map((text, index) => h('li', { key: index, className: 'dsh-perf-insight' },
+            h('span', { className: 'dsh-perf-insight-dot', 'aria-hidden': true }),
+            h('span', null, text))),
+          slowestRequest !== null
+            ? h('li', { className: 'dsh-perf-insight' },
+              h('span', { className: 'dsh-perf-insight-dot', 'aria-hidden': true }),
+              h('span', null, t('insights.slowestRequest', {
+                model: modelLabel(t, slowestRequest.model),
+                modelMs: formatMs(slowestRequest.modelMs),
+                ttft: formatMs(slowestRequest.ttftMs),
+              })),
+              h('button', {
+                type: 'button',
+                className: 'dsh-perf-insight-link',
+                onClick: onShowSlowest,
+              }, t('insights.viewSlowest')))
+            : null));
     }
 
     function Overview({
@@ -3211,6 +3493,18 @@ window.__ModuleLoader__.load({
         h(TrendCard, { t, trend: data.trend }),
         h(CompositionCard, { t, composition: data.composition }));
 
+      const openSlowRequest = (item) => {
+        const session = data.sessions.find((entry) => entry.sessionId === item.sessionId);
+        if (session) onOpenSession(session, item.turn);
+      };
+
+      const insightsCard = h(InsightsCard, {
+        t,
+        data,
+        compareLabel,
+        onShowSlowest: () => onAnalysisTabChange('requests'),
+      });
+
       const analysisTabs = h(AnalysisTabCard, {
         t,
         activeTab: analysisTab,
@@ -3220,6 +3514,9 @@ window.__ModuleLoader__.load({
         compareLabel,
         sample,
         models,
+        slowRequests: data.slowRequests,
+        projects: data.projects,
+        onOpenSlowRequest: openSlowRequest,
         activeModelKey: modelKey,
         onToggleModel,
         colorMap,
@@ -3425,6 +3722,7 @@ window.__ModuleLoader__.load({
 
       return h(React.Fragment, null,
         kpis,
+        insightsCard,
         vizRow,
         analysisTabs,
         sessionsSection);
@@ -3807,12 +4105,12 @@ window.__ModuleLoader__.load({
         return createColorMap(list);
       }, [overview?.models, detail?.models]);
 
-      const openSession = useCallback((session) => {
+      const openSession = useCallback((session, expandTurn = null) => {
         setSelectedSession(session);
         setDetail(null);
         setDetailError(null);
         setShowAll(false);
-        setExpanded(new Set());
+        setExpanded(expandTurn === null ? new Set() : new Set([expandTurn]));
       }, []);
 
       const backToOverview = useCallback(() => {
