@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       'error.title': ['Could not load metrics', '加载失败'],
       'error.retry': ['Try again', '重试'],
       'note.local': ['Computed from local session logs. Nothing is uploaded.', '数据来自本地会话日志，不会上传。'],
+      'note.scanTiming': ['Read {sessions} of {considered} sessions in {elapsed}.', '本次读取 {sessions}/{considered} 个会话，用时 {elapsed}。'],
       'filter.model.label': ['Filter by model', '按模型筛选'],
       'filter.model.all': ['All models', '全部模型'],
       'filter.model.banner': ['Filtered to model:', '当前筛选模型：'],
@@ -4049,7 +4050,17 @@ window.__ModuleLoader__.load({
                   }, t('error.retry')))
                 : null,
               content,
-              h('p', { className: 'dsh-perf-note' }, t('note.local')))),
+              h('p', { className: 'dsh-perf-note' },
+                t('note.local'),
+                selectedId === null
+                && overview?.diagnostics
+                && Number.isFinite(overview.diagnostics.elapsedMs)
+                  ? ` ${t('note.scanTiming', {
+                    sessions: formatNumber(overview.diagnostics.sessionsRead ?? 0),
+                    considered: formatNumber(overview.diagnostics.sessionsConsidered ?? 0),
+                    elapsed: formatMs(overview.diagnostics.elapsedMs),
+                  })}`
+                  : null))),
           h(TooltipLayer, { tooltip })));
     }
 
