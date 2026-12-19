@@ -748,3 +748,68 @@ test('overview keeps a null cwd as its own project bucket', () => {
   assert.equal(overview.projects.length, 1);
   assert.equal(overview.projects[0].cwd, null);
 });
+
+test('overview splits main and subagent sessions', () => {
+  const main = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }));
+  const sub = entry(oneStepState(1000, { ttftMs: 500, decodeMs: 100, provider: 'p2', model: 'm2' }), {
+    sessionId: 'sub',
+    origin: 'subagent',
+    cwd: '/tmp/other',
+  });
+  const overview = buildOverview([main, sub], ALL);
+  assert.equal(overview.subagents.main.sessions, 1);
+  assert.equal(overview.subagents.subagent.sessions, 1);
+  assert.equal(overview.subagents.main.requests, 1);
+  assert.equal(overview.subagents.subagent.requests, 1);
+  assert.equal(overview.subagents.main.requestShare, 0.5);
+  assert.equal(overview.subagents.subagent.requestShare, 0.5);
+  assert.equal(overview.subagents.subagent.tokenShare, 0.5);
+  assert.equal(overview.subagents.subagent.totalTokens, 120);
+  assert.equal(overview.subagents.main.avgTtftMs, 100);
+  assert.equal(overview.subagents.subagent.avgTtftMs, 500);
+});
+
+test('overview buckets completed requests by prompt size', () => {
+  const states = [1000, 50_000, 200_000, 300_000].map((inputTokens, index) => entry(
+    oneStepState(1000 + index * 100, {
+      ttftMs: 100,
+      decodeMs: 900,
+      provider: 'p1',
+      model: 'm1',
+      inputTokens,
+      outputTokens: 20,
+    }),
+    { sessionId: `s${index}`, cwd: `/tmp/p${index}` },
+  ));
+  const overview = buildOverview(states, ALL);
+  assert.deepEqual(
+    overview.promptBuckets.map((bucket) => [bucket.key, bucket.requests]),
+    [['lt32k', 1], ['32-128k', 1], ['128-256k', 1], ['gte256k', 1]],
+  );
+  for (const bucket of overview.promptBuckets) {
+    assert.equal(bucket.requestShare, 0.25);
+    assert.equal(bucket.avgTtftMs, 100);
+  }
+  // The prompt token sum is the full bucket total (not just the uncached input).
+  assert.equal(overview.promptBuckets[3].promptTokens, 300_000);
+});
+
+test('overview heatmap groups requests by local weekday and hour', () => {
+  const base = Date.UTC(2026, 11, 14, 10, 0, 0);
+  const expectedWeekday = (new Date(base).getUTCDay() + 6) % 7;
+  const state = entry(oneStepState(base, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }));
+  const overview = buildOverview([state], ALL, { tzOffsetMinutes: 0 });
+  assert.equal(overview.heatmap.days, 7);
+  assert.equal(overview.heatmap.hours, 24);
+  assert.equal(overview.heatmap.cells.length, 168);
+  const cell = overview.heatmap.cells[expectedWeekday * 24 + 10];
+  assert.equal(cell.requests, 1);
+  assert.equal(cell.avgTtftMs, 100);
+  assert.equal(overview.heatmap.cells.reduce((sum, item) => sum + item.requests, 0), 1);
+
+  // A shifted timezone moves the same request to another weekday/hour cell.
+  const shifted = buildOverview([state], ALL, { tzOffsetMinutes: -120 });
+  const shiftedCell = shifted.heatmap.cells.find((item) => item.requests === 1);
+  assert.ok(shiftedCell);
+  assert.notEqual(shiftedCell.hour, cell.hour);
+});
