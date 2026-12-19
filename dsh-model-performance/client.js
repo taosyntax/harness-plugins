@@ -18,7 +18,7 @@ window.__ModuleLoader__.load({
     const PANEL_ID = 'performance';
     const RANGE_STORAGE_KEY = 'dsh.performance.range.v2';
     const RANGES = ['today', '7d', '30d', 'all'];
-    const TREND_METRICS = ['tokens', 'requests', 'ttft', 'cache'];
+    const TREND_METRICS = ['tokens', 'requests', 'ttft', 'tpot', 'speed', 'cache'];
     const MODEL_SORTS = ['requests', 'tokens', 'ttft', 'speed', 'cache'];
     const PAGE_SIZES = [10, 20, 50];
     const MODEL_COLORS = [
@@ -100,6 +100,8 @@ window.__ModuleLoader__.load({
       'trend.metric.tokens': ['Tokens', 'Token'],
       'trend.metric.requests': ['Requests', '请求'],
       'trend.metric.ttft': ['TTFT', 'TTFT'],
+      'trend.metric.tpot': ['TPOT', 'TPOT'],
+      'trend.metric.speed': ['Output rate', '输出速率'],
       'trend.metric.cache': ['Cache hit', '缓存命中'],
       'trend.legend.cacheRead': ['Cache read', '缓存读取'],
       'trend.legend.uncached': ['Uncached input', '未缓存输入'],
@@ -151,6 +153,7 @@ window.__ModuleLoader__.load({
       'insights.slowestModel': ['Slowest first token: {model} · avg {ttft} · P95 {p95}', '首字最慢：{model} · 平均 {ttft} · P95 {p95}'],
       'insights.slowestRequest': ['Slowest request: {model} · {modelMs} model time · TTFT {ttft}', '最慢请求：{model} · 模型耗时 {modelMs} · TTFT {ttft}'],
       'insights.quality': ['{retries} retries · {incomplete} unfinished · usage reported {usage}', '重试 {retries} 次 · 未完成 {incomplete} 次 · 用量上报 {usage}'],
+      'insights.subagent': ['Subagents: {sessions} sessions · {reqShare} of requests · {tokShare} of tokens', '子会话：{sessions} 个会话 · 占 {reqShare} 请求 · {tokShare} Token'],
       'insights.viewSlowest': ['View slowest requests', '查看最慢请求'],
       'slow.empty': ['No completed requests in this range.', '当前时间范围内没有已完成请求。'],
       'slow.hint': ['Ranked by model time (step start to message). Click a row to open its session.', '按模型耗时排序（step 开始到 message）。点击行打开对应会话。'],
@@ -173,6 +176,33 @@ window.__ModuleLoader__.load({
       'projects.col.cache': ['Cache hit', '缓存命中'],
       'projects.col.ttft': ['Avg TTFT', '平均 TTFT'],
       'projects.col.e2e': ['Avg E2E', '平均 E2E'],
+      'tabs.promptBuckets': ['Prompt size', '输入大小'],
+      'promptBucket.empty': ['No prompt-token data in this range.', '当前范围内没有输入 Token 数据。'],
+      'promptBucket.note': ['Completed requests with reported prompt tokens only; buckets use promptTokens (uncached input + cache read + cache write).', '仅统计有输入 Token 上报的已完成请求；分桶按 promptTokens（未缓存输入 + 缓存读取 + 缓存写入）。'],
+      'promptBucket.lt32k': ['< 32K', '< 32K'],
+      'promptBucket.32-128k': ['32–128K', '32–128K'],
+      'promptBucket.128-256k': ['128–256K', '128–256K'],
+      'promptBucket.gte256k': ['≥ 256K', '≥ 256K'],
+      'promptBucket.col.bucket': ['Prompt size', '输入大小'],
+      'promptBucket.col.requests': ['Requests & share', '请求与占比'],
+      'promptBucket.col.ttft': ['Avg TTFT', '平均 TTFT'],
+      'promptBucket.col.tpot': ['Avg TPOT', '平均 TPOT'],
+      'promptBucket.col.speed': ['Output rate', '输出速率'],
+      'promptBucket.col.cache': ['Cache hit', '缓存命中'],
+      'heatmap.title': ['Activity heatmap', '时段热力图'],
+      'heatmap.subtitle': ['Requests by local weekday × hour', '按本地时间的请求分布（周几 × 小时）'],
+      'heatmap.metric.requests': ['Requests', '请求数'],
+      'heatmap.metric.ttft': ['Avg TTFT', '平均 TTFT'],
+      'heatmap.hint': ['Use 7d / 30d / all for a meaningful pattern.', '数据较少时用近 7 天 / 30 天 / 全部更有参考意义。'],
+      'heatmap.tip': ['{day} {hour}:00 · {requests} requests · TTFT {ttft}', '{day} {hour}:00 · {requests} 次请求 · TTFT {ttft}'],
+      'heatmap.day.0': ['Mon', '周一'],
+      'heatmap.day.1': ['Tue', '周二'],
+      'heatmap.day.2': ['Wed', '周三'],
+      'heatmap.day.3': ['Thu', '周四'],
+      'heatmap.day.4': ['Fri', '周五'],
+      'heatmap.day.5': ['Sat', '周六'],
+      'heatmap.day.6': ['Sun', '周日'],
+      'heatmap.peak': ['Peak {day} {hour}:00 · {requests} requests', '高峰：{day} {hour}:00 · {requests} 次请求'],
       'perf.title': ['Inference performance and latency', '推理性能与延迟'],
       'perf.ttft': ['TTFT', 'TTFT'],
       'perf.tpot': ['TPOT', 'TPOT'],
@@ -959,6 +989,39 @@ window.__ModuleLoader__.load({
       }
       .dsh-perf-slow-table { min-width: 1020px; }
       .dsh-perf-project-table { min-width: 860px; }
+      .dsh-perf-bucket-table { min-width: 760px; }
+      .dsh-perf-heatmap-card { margin-bottom: 12px; }
+      .dsh-perf-heatmap-hint {
+        margin-bottom: 7px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-heatmap-area { overflow-x: auto; }
+      .dsh-perf-heatmap-grid {
+        display: grid;
+        grid-template-columns: 30px repeat(24, minmax(0, 1fr));
+        gap: 3px;
+        align-items: center;
+        min-width: 680px;
+      }
+      .dsh-perf-heatmap-hour {
+        font-size: 10px;
+        line-height: 14px;
+        text-align: center;
+        color: var(--dsw-alias-label-secondary);
+        font-variant-numeric: tabular-nums;
+      }
+      .dsh-perf-heatmap-day { font-size: 11px; color: var(--dsw-alias-label-secondary); }
+      .dsh-perf-heatmap-cell {
+        height: 18px;
+        border-radius: 3px;
+        background: var(--dsw-alias-bg-layer-2);
+        cursor: help;
+      }
+      .dsh-perf-heatmap-cell[data-tip='true']:hover {
+        outline: 1px solid var(--perf-accent);
+        outline-offset: 1px;
+      }
 
       /* Tabbed Analysis Card (Latency + Models) */
       .dsh-perf-analysis-card { margin-bottom: 14px; overflow: hidden; }
@@ -2308,6 +2371,8 @@ window.__ModuleLoader__.load({
         if (metric === 'tokens') return pt.totalTokens || 0;
         if (metric === 'requests') return pt.requests || 0;
         if (metric === 'ttft') return pt.avgTtftMs;
+        if (metric === 'tpot') return pt.avgTpotMs;
+        if (metric === 'speed') return pt.avgSpeedTps;
         return pt.cacheHitRate;
       };
 
@@ -2327,7 +2392,8 @@ window.__ModuleLoader__.load({
       const formatY = (val) => {
         if (metric === 'tokens') return formatTokens(val);
         if (metric === 'requests') return val >= 1000 ? formatTokens(val) : String(Math.round(val));
-        if (metric === 'ttft') return formatMs(val);
+        if (metric === 'ttft' || metric === 'tpot') return formatMs(val);
+        if (metric === 'speed') return String(Math.round(val));
         return `${Math.round(val * 100)}%`;
       };
 
@@ -2344,6 +2410,12 @@ window.__ModuleLoader__.load({
         if (metric === 'ttft') {
           return [`${pt.label} · TTFT ${formatMs(pt.avgTtftMs)} (${formatNumber(pt.requests)})`];
         }
+        if (metric === 'tpot') {
+          return [`${pt.label} · TPOT ${formatMs(pt.avgTpotMs)} (${formatNumber(pt.requests)})`];
+        }
+        if (metric === 'speed') {
+          return [`${pt.label} · ${formatSpeedWithUnit(t, pt.avgSpeedTps)} (${formatNumber(pt.requests)})`];
+        }
         return [`${pt.label} · ${t('trend.metric.cache')} ${formatPercent(pt.cacheHitRate)} (${formatNumber(pt.requests)})`];
       };
 
@@ -2357,6 +2429,10 @@ window.__ModuleLoader__.load({
           summaryReadout = `${t('trend.summary.total', { value: formatNumber(sum) })} · ${t('trend.summary.peak', { value: formatNumber(rawMax) })}`;
         } else if (metric === 'ttft') {
           summaryReadout = t('trend.summary.peak', { value: formatMs(rawMax) });
+        } else if (metric === 'tpot') {
+          summaryReadout = t('trend.summary.peak', { value: formatMs(rawMax) });
+        } else if (metric === 'speed') {
+          summaryReadout = t('trend.summary.peak', { value: formatSpeedWithUnit(t, rawMax) });
         } else {
           summaryReadout = t('trend.hoverHint');
         }
@@ -2762,6 +2838,7 @@ window.__ModuleLoader__.load({
       models,
       slowRequests,
       projects,
+      promptBuckets,
       onOpenSlowRequest,
       activeModelKey,
       onToggleModel,
@@ -2771,6 +2848,7 @@ window.__ModuleLoader__.load({
       const [modelSort, setModelSort] = useState('requests');
       const slowList = Array.isArray(slowRequests) ? slowRequests : [];
       const projectList = Array.isArray(projects) ? projects : [];
+      const promptBucketList = Array.isArray(promptBuckets) ? promptBuckets : [];
 
       const sortedModels = useMemo(() => {
         const items = Array.isArray(models) ? [...models] : [];
@@ -2908,6 +2986,34 @@ window.__ModuleLoader__.load({
                 h('th', { scope: 'col', className: 'dsh-perf-num' }, t('projects.col.e2e')))),
             h('tbody', null, projectRows)));
 
+      const promptBucketRows = promptBucketList.map((item) => h('tr', { key: item.key },
+        h('td', null, t(`promptBucket.${item.key}`)),
+        h('td', { className: 'dsh-perf-num' },
+          `${formatNumber(item.requests)}${item.requestShare !== null && item.requestShare !== undefined ? ` · ${(item.requestShare * 100).toFixed(1)}%` : ''}`),
+        h('td', { className: 'dsh-perf-num' }, formatMs(item.avgTtftMs)),
+        h('td', { className: 'dsh-perf-num' }, formatMs(item.avgTpotMs)),
+        h('td', { className: 'dsh-perf-num' }, formatSpeedWithUnit(t, item.avgSpeedTps)),
+        h('td', { className: 'dsh-perf-num' }, formatPercent(item.cacheHitRate))));
+
+      const promptBucketTab = promptBucketList.length === 0
+        ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('promptBucket.empty'))
+        : h(React.Fragment, null,
+          h('div', {
+            className: 'dsh-perf-card-body dsh-perf-empty-cell',
+            style: { fontSize: '12px', padding: '10px 16px 2px' },
+          }, t('promptBucket.note')),
+          h('div', { className: 'dsh-perf-table-scroll' },
+            h('table', { className: 'dsh-perf-table dsh-perf-bucket-table' },
+              h('thead', null,
+                h('tr', null,
+                  h('th', { scope: 'col' }, t('promptBucket.col.bucket')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.requests')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.ttft')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.tpot')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.speed')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.cache')))),
+              h('tbody', null, promptBucketRows))));
+
       return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card' },
         h('div', { className: 'dsh-perf-card-head' },
           h('div', { className: 'dsh-perf-tabs', role: 'tablist', 'aria-label': t('tabs.label') },
@@ -2938,7 +3044,14 @@ window.__ModuleLoader__.load({
               className: 'dsh-perf-tab',
               'aria-selected': activeTab === 'projects',
               onClick: () => onTabChange('projects'),
-            }, t('tabs.projects', { count: formatNumber(projectList.length) }))),
+            }, t('tabs.projects', { count: formatNumber(projectList.length) })),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-perf-tab',
+              'aria-selected': activeTab === 'promptBuckets',
+              onClick: () => onTabChange('promptBuckets'),
+            }, t('tabs.promptBuckets'))),
           activeTab === 'models' && sortedModels.length > 0
             ? h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.title') },
               MODEL_SORTS.map((id) => h('button', {
@@ -3040,7 +3153,9 @@ window.__ModuleLoader__.load({
             ? slowTab
             : activeTab === 'projects'
               ? projectsTab
-              : sortedModels.length === 0
+              : activeTab === 'promptBuckets'
+                ? promptBucketTab
+                : sortedModels.length === 0
                 ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('models.empty'))
                 : h(React.Fragment, null,
               totalShareWeight > 0
@@ -3232,6 +3347,15 @@ window.__ModuleLoader__.load({
         }));
       }
 
+      const subagentSplit = data.subagents?.subagent;
+      if (subagentSplit && subagentSplit.sessions > 0) {
+        items.push(t('insights.subagent', {
+          sessions: formatNumber(subagentSplit.sessions),
+          reqShare: formatPercent(subagentSplit.requestShare),
+          tokShare: formatPercent(subagentSplit.tokenShare),
+        }));
+      }
+
       const slowestRequest = Array.isArray(data.slowRequests) ? data.slowRequests[0] : null;
       if (items.length === 0 && slowestRequest === null) return null;
 
@@ -3255,6 +3379,85 @@ window.__ModuleLoader__.load({
                 onClick: onShowSlowest,
               }, t('insights.viewSlowest')))
             : null));
+    }
+
+    function HeatmapCard({ t, heatmap }) {
+      const tipCtx = useContext(TooltipContext);
+      const [metric, setMetric] = useState('requests');
+      const cells = Array.isArray(heatmap?.cells) ? heatmap.cells : [];
+      if (cells.length === 0) return null;
+
+      const cellAt = new Map(cells.map((cell) => [`${cell.weekday}:${cell.hour}`, cell]));
+      const valueOf = (cell) => (metric === 'ttft' ? cell.avgTtftMs : cell.requests);
+      const maxValue = Math.max(1, ...cells.map((cell) => {
+        const value = valueOf(cell);
+        return value !== null && value !== undefined && Number.isFinite(value) ? value : 0;
+      }));
+      let peak = null;
+      for (const cell of cells) {
+        if (peak === null || (cell.requests ?? 0) > (peak.requests ?? 0)) peak = cell;
+      }
+      const dayLabel = (weekday) => t(`heatmap.day.${weekday}`);
+      const hourLabel = (hour) => String(hour).padStart(2, '0');
+
+      const grid = [
+        h('span', { key: 'corner', className: 'dsh-perf-heatmap-corner' }),
+      ];
+      for (let hour = 0; hour < 24; hour += 1) {
+        grid.push(h('span', { key: `h-${hour}`, className: 'dsh-perf-heatmap-hour' }, hourLabel(hour)));
+      }
+      for (let weekday = 0; weekday < 7; weekday += 1) {
+        grid.push(h('span', { key: `d-${weekday}`, className: 'dsh-perf-heatmap-day' }, dayLabel(weekday)));
+        for (let hour = 0; hour < 24; hour += 1) {
+          const cell = cellAt.get(`${weekday}:${hour}`) ?? { weekday, hour, requests: 0, avgTtftMs: null };
+          const value = valueOf(cell);
+          const hasValue = value !== null && value !== undefined && Number.isFinite(value);
+          const ratio = hasValue && maxValue > 0 ? Math.max(0, Math.min(1, value / maxValue)) : 0;
+          const tip = t('heatmap.tip', {
+            day: dayLabel(weekday),
+            hour: hourLabel(hour),
+            requests: formatNumber(cell.requests ?? 0),
+            ttft: formatMs(cell.avgTtftMs),
+          });
+          grid.push(h('div', {
+            key: `c-${weekday}-${hour}`,
+            className: 'dsh-perf-heatmap-cell',
+            role: 'img',
+            'aria-label': tip,
+            style: hasValue
+              ? {
+                backgroundColor: `color-mix(in srgb, ${metric === 'ttft' ? '#F59E0B' : 'var(--perf-accent)'} ${Math.round(12 + ratio * 88)}%, var(--dsw-alias-bg-layer-2))`,
+              }
+              : undefined,
+            ...tipProps(tipCtx, tip),
+          }));
+        }
+      }
+
+      return h('section', { className: 'dsh-perf-card dsh-perf-heatmap-card' },
+        h('div', { className: 'dsh-perf-card-head' },
+          h('div', { className: 'dsh-perf-card-head-left' },
+            h('h2', null, t('heatmap.title')),
+            h('span', { className: 'dsh-perf-badge' }, t('heatmap.subtitle'))),
+          h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('heatmap.title') },
+            ['requests', 'ttft'].map((id) => h('button', {
+              key: id,
+              type: 'button',
+              'aria-pressed': metric === id,
+              onClick: () => setMetric(id),
+            }, t(`heatmap.metric.${id}`))))),
+        h('div', { className: 'dsh-perf-card-body' },
+          h('div', { className: 'dsh-perf-heatmap-hint' },
+            t('heatmap.hint'),
+            peak !== null && (peak.requests ?? 0) > 0
+              ? ` · ${t('heatmap.peak', {
+                day: dayLabel(peak.weekday),
+                hour: hourLabel(peak.hour),
+                requests: formatNumber(peak.requests),
+              })}`
+              : null),
+          h('div', { className: 'dsh-perf-heatmap-area' },
+            h('div', { className: 'dsh-perf-heatmap-grid' }, grid))));
     }
 
     function Overview({
@@ -3493,6 +3696,8 @@ window.__ModuleLoader__.load({
         h(TrendCard, { t, trend: data.trend }),
         h(CompositionCard, { t, composition: data.composition }));
 
+      const heatmapCard = h(HeatmapCard, { t, heatmap: data.heatmap });
+
       const openSlowRequest = (item) => {
         const session = data.sessions.find((entry) => entry.sessionId === item.sessionId);
         if (session) onOpenSession(session, item.turn);
@@ -3516,6 +3721,7 @@ window.__ModuleLoader__.load({
         models,
         slowRequests: data.slowRequests,
         projects: data.projects,
+        promptBuckets: data.promptBuckets,
         onOpenSlowRequest: openSlowRequest,
         activeModelKey: modelKey,
         onToggleModel,
@@ -3724,6 +3930,7 @@ window.__ModuleLoader__.load({
         kpis,
         insightsCard,
         vizRow,
+        heatmapCard,
         analysisTabs,
         sessionsSection);
     }

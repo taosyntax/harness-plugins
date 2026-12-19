@@ -1175,6 +1175,12 @@ function analyzeEntry(entry, window, filterModelKey = null) {
           modelMs: metrics.modelMs,
           outputTokens: metrics.outputTokens,
           promptTokens: metrics.promptTokens,
+          uncachedInputTokens: metrics.uncachedInputTokens,
+          cacheReadTokens: metrics.cacheReadTokens,
+          cacheWriteTokens: metrics.cacheWriteTokens,
+          reasoningTokens: metrics.reasoningTokens,
+          decodeMs: metrics.decodeMs,
+          speedTps: metrics.speedTps,
           cacheHitRate: metrics.cacheHitRate,
           retries: metrics.retries,
           status: metrics.status,
@@ -1523,6 +1529,145 @@ function buildProjects(analyses) {
   return projects;
 }
 
+const PROMPT_BUCKET_LIMITS = [
+  { key: 'lt32k', max: 32 * 1024 },
+  { key: '32-128k', max: 128 * 1024 },
+  { key: '128-256k', max: 256 * 1024 },
+  { key: 'gte256k', max: Infinity },
+];
+
+function promptBucketKey(tokens) {
+  for (const bucket of PROMPT_BUCKET_LIMITS) {
+    if (tokens < bucket.max) return bucket.key;
+  }
+  return PROMPT_BUCKET_LIMITS[PROMPT_BUCKET_LIMITS.length - 1].key;
+}
+
+/**
+ * Aggregate completed requests by prompt size. Requests without a reported
+ * prompt-token count are left out rather than being forced into the smallest
+ * bucket. Token averages come from the shared accumulator, so cache-hit and
+ * TPOT figures keep their token weighting.
+ */
+function buildPromptBuckets(analyses) {
+  const buckets = new Map(PROMPT_BUCKET_LIMITS.map((bucket) => [
+    bucket.key,
+    { acc: createAccumulator() },
+  ]));
+  for (const analysis of analyses) {
+    for (const candidate of analysis.slowCandidates ?? []) {
+      if (candidate.promptTokens === null || candidate.promptTokens === undefined) continue;
+      const bucket = buckets.get(promptBucketKey(candidate.promptTokens));
+      if (!bucket) continue;
+      addCompletedStep(bucket.acc, candidate);
+    }
+  }
+  const finals = [...buckets.entries()].map(([key, bucket]) => [key, finalizeAccumulator(bucket.acc)]);
+  const totalRequests = finals.reduce((sum, [, final]) => sum + final.requests, 0);
+  return finals.map(([key, final]) => {
+    return {
+      key,
+      requests: final.requests,
+      requestShare: totalRequests > 0 ? final.requests / totalRequests : null,
+      promptTokens: final.promptTokens,
+      totalTokens: final.totalTokens,
+      cacheReadTokens: final.cacheReadTokens,
+      cacheHitRate: final.cacheHitRate,
+      avgTtftMs: final.avgTtftMs,
+      avgTpotMs: final.avgTpotMs,
+      avgSpeedTps: final.avgSpeedTps,
+    };
+  });
+}
+
+function buildSubagentSplit(analyses) {
+  const parts = {
+    main: { acc: createAccumulator(), sessions: 0 },
+    subagent: { acc: createAccumulator(), sessions: 0 },
+  };
+  for (const analysis of analyses) {
+    const part = analysis.entry.origin === 'subagent' ? parts.subagent : parts.main;
+    mergeAccumulator(part.acc, analysis.acc);
+    part.sessions += 1;
+  }
+  const finals = {
+    main: finalizeAccumulator(parts.main.acc),
+    subagent: finalizeAccumulator(parts.subagent.acc),
+  };
+  const totalRequests = finals.main.requests + finals.subagent.requests;
+  const totalTokens = finals.main.totalTokens + finals.subagent.totalTokens;
+  const result = {};
+  for (const key of ['main', 'subagent']) {
+    const final = finals[key];
+    result[key] = {
+      sessions: parts[key].sessions,
+      requests: final.requests,
+      turns: final.turns,
+      totalTokens: final.totalTokens,
+      cacheHitRate: final.cacheHitRate,
+      avgTtftMs: final.avgTtftMs,
+      avgTpotMs: final.avgTpotMs,
+      avgSpeedTps: final.avgSpeedTps,
+      avgE2eMs: final.avgE2eMs,
+      requestShare: totalRequests > 0 ? final.requests / totalRequests : null,
+      tokenShare: totalTokens > 0 ? final.totalTokens / totalTokens : null,
+    };
+  }
+  return result;
+}
+
+/**
+ * Request activity by local weekday (Monday = 0) and hour (0..23). Cells are
+ * fixed at 168 entries, ordered by weekday then hour, so the client can render
+ * the grid without depending on sparse rows.
+ */
+function buildHeatmap(entries, window, options = {}) {
+  const filterModelKey = typeof options.modelKey === 'string' && options.modelKey !== ''
+    ? options.modelKey
+    : null;
+  const tzOffsetMinutes = Number.isFinite(options.tzOffsetMinutes) ? options.tzOffsetMinutes : 0;
+  const cells = Array.from({ length: 7 * 24 }, (_, index) => ({
+    weekday: Math.floor(index / 24),
+    hour: index % 24,
+    acc: createAccumulator(),
+  }));
+
+  for (const entry of entries) {
+    const turns = Array.isArray(entry.state?.turns) ? entry.state.turns : [];
+    for (const turn of turns) {
+      const rawSteps = Array.isArray(turn.steps) ? turn.steps : [];
+      for (const rawStep of rawSteps) {
+        if (!inWindow(rawStep.startTime, window)) continue;
+        const step = stepView(rawStep);
+        if (filterModelKey !== null && step.modelKey !== filterModelKey) continue;
+        if (step.startTime === null) continue;
+        const parts = localParts(step.startTime, tzOffsetMinutes);
+        const cell = cells[((parts.day + 6) % 7) * 24 + parts.hour];
+        cell.acc.toolMsSum += step.toolMs;
+        if (step.completed) addCompletedStep(cell.acc, step);
+      }
+    }
+  }
+
+  return {
+    days: 7,
+    hours: 24,
+    cells: cells.map((cell) => {
+      const final = finalizeAccumulator(cell.acc);
+      return {
+        weekday: cell.weekday,
+        hour: cell.hour,
+        requests: final.requests,
+        totalTokens: final.totalTokens,
+        cacheHitRate: final.cacheHitRate,
+        avgTtftMs: final.avgTtftMs,
+        avgTpotMs: final.avgTpotMs,
+        avgSpeedTps: final.avgSpeedTps,
+      };
+    }),
+  };
+}
+
 /**
  * Aggregate already-folded Session entries into the cross-session overview.
  */
@@ -1549,6 +1694,9 @@ export function buildOverview(entries, window, meta = {}) {
   const models = finalizeModelList(globalModelTracker, unfilteredRequests, unfilteredTokens);
   const projects = buildProjects(analyses);
   const slowRequests = buildSlowRequests(analyses);
+  const promptBuckets = buildPromptBuckets(analyses);
+  const subagents = buildSubagentSplit(analyses);
+  const heatmap = buildHeatmap(entries, window, { modelKey: filterModelKey, tzOffsetMinutes });
 
   const sessions = analyses.map(({
     entry,
@@ -1613,6 +1761,9 @@ export function buildOverview(entries, window, meta = {}) {
     models,
     projects,
     slowRequests,
+    promptBuckets,
+    subagents,
+    heatmap,
     trend,
     latency: {
       avgTtftMs: final.avgTtftMs,
