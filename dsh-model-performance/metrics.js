@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * Pure performance metrics over the durable Session event log.
  *
@@ -18,6 +20,8 @@
 
 export const PROJECTION_KEY = 'perfTurns';
 export const PROJECTION_STATE_VERSION = 2;
+export const CONFIG_PROJECTION_KEY = 'perfConfig';
+export const CONFIG_STATE_VERSION = 1;
 
 const PROMPT_PREVIEW_LIMIT = 80;
 const NORMAL_END_KINDS = new Set(['completed', 'max-tokens']);
@@ -634,6 +638,431 @@ export const perfTurnsProjection = {
   init: (_header, inheritedEventCount) => createInitialState(inheritedEventCount),
   apply: applyPerfEvent,
 };
+
+// ---------------------------------------------------------------------------
+// Harness-config change timeline
+// ---------------------------------------------------------------------------
+
+function sha1Hex(text) {
+  return createHash('sha1').update(String(text)).digest('hex');
+}
+
+function stableConfigValue(value) {
+  if (Array.isArray(value)) return value.map(stableConfigValue);
+  if (!isObject(value)) return value;
+  const result = {};
+  for (const key of Object.keys(value).sort()) result[key] = stableConfigValue(value[key]);
+  return result;
+}
+
+function toolsFingerprint(tools) {
+  if (!Array.isArray(tools)) return null;
+  const normalized = tools.map((tool) => ({
+    name: nonEmptyString(tool?.name) ?? '',
+    description: typeof tool?.description === 'string' ? tool.description : '',
+    parameters: stableConfigValue(tool?.parameters ?? null),
+  }));
+  normalized.sort((left, right) => left.name.localeCompare(right.name)
+    || JSON.stringify(left.description).localeCompare(JSON.stringify(right.description)));
+  return {
+    toolCount: tools.length,
+    toolNames: normalized.map((tool) => tool.name),
+    toolsHash: sha1Hex(JSON.stringify(normalized)),
+  };
+}
+
+function systemMessageText(message) {
+  if (!isObject(message)) return '';
+  if (typeof message.content === 'string') return message.content;
+  if (!Array.isArray(message.content)) return '';
+  let text = '';
+  for (const block of message.content) {
+    if (isObject(block) && block.type === 'text' && typeof block.text === 'string') text += block.text;
+  }
+  return text;
+}
+
+/**
+ * The rendered system prompt embeds the model name (e.g. "powered by the … model").
+ * Replace it before hashing so a model switch alone is not reported as a prompt change.
+ */
+function promptFingerprint(text, model) {
+  const modelName = nonEmptyString(model);
+  const normalized = modelName === null ? text : text.split(modelName).join('<model>');
+  return { promptChars: text.length, promptHash: sha1Hex(normalized) };
+}
+
+function configSnapshotsEqual(left, right) {
+  return left.provider === right.provider
+    && left.model === right.model
+    && left.reasoningEffort === right.reasoningEffort
+    && left.maxTokens === right.maxTokens
+    && left.toolCount === right.toolCount
+    && left.toolsHash === right.toolsHash
+    && left.promptHash === right.promptHash
+    && left.agentPreset === right.agentPreset;
+}
+
+export function createInitialConfigState(inheritedEventCount, header) {
+  const inherited = finiteNumber(inheritedEventCount);
+  return {
+    v: CONFIG_STATE_VERSION,
+    inherited: inherited !== null && inherited >= 0 ? Math.trunc(inherited) : 0,
+    agentPreset: nonEmptyString(header?.agentPreset),
+    active: null,
+    pendingPrompt: null,
+    lastStepStart: null,
+    snapshots: [],
+  };
+}
+
+/**
+ * Fold the two events that define a request's effective harness configuration:
+ * `system/message` (the rendered system prompt) and `request/header` (route,
+ * sampling options, and the complete tool catalog). A compact snapshot is
+ * recorded only when the configuration actually changed. A first request after
+ * a fork-inherited prefix is recorded as the new Session's baseline.
+ */
+export function applyConfigEvent(state, event) {
+  if (!isObject(state) || !isObject(event)) return state;
+  const isInherited = typeof event.seq === 'number' && event.seq < state.inherited;
+
+  if (event.type === 'step/start') {
+    const time = finiteNumber(event.time);
+    return time === null ? state : { ...state, lastStepStart: time };
+  }
+  if (event.type === 'system/message') {
+    const text = systemMessageText(event.data?.message);
+    return text === '' ? state : { ...state, pendingPrompt: { text } };
+  }
+  if (event.type !== 'request/header') return state;
+
+  const header = event.data?.header;
+  if (!isObject(header)) return state;
+  const time = finiteNumber(event.time);
+  if (time === null) return state;
+  const previous = state.active;
+  const config = isObject(header.config) ? header.config : {};
+  const model = nonEmptyString(config.model) ?? previous?.model ?? null;
+  const provider = nonEmptyString(config.provider) ?? previous?.provider ?? null;
+  const tools = toolsFingerprint(header.tools) ?? {
+    toolCount: previous?.toolCount ?? 0,
+    toolNames: previous?.toolNames ?? [],
+    toolsHash: previous?.toolsHash ?? null,
+  };
+  const prompt = state.pendingPrompt?.text !== undefined
+    ? promptFingerprint(state.pendingPrompt.text, model)
+    : (previous === null
+      ? { promptChars: 0, promptHash: null }
+      : { promptChars: previous.promptChars, promptHash: previous.promptHash });
+
+  const snapshot = {
+    seq: Number.isFinite(event.seq) ? event.seq : null,
+    time,
+    stepStartTime: state.lastStepStart ?? time,
+    provider,
+    model,
+    modelKey: modelKeyOf(provider, model),
+    reasoningEffort: nonEmptyString(config.reasoningEffort),
+    maxTokens: finiteNumber(config.maxTokens),
+    toolCount: tools.toolCount,
+    toolNames: tools.toolNames,
+    toolsHash: tools.toolsHash,
+    promptChars: prompt.promptChars,
+    promptHash: prompt.promptHash,
+    agentPreset: state.agentPreset,
+  };
+
+  if (isInherited) {
+    return { ...state, active: snapshot, pendingPrompt: null };
+  }
+
+  const shouldRecord = state.snapshots.length === 0 || !configSnapshotsEqual(previous ?? snapshot, snapshot);
+  return {
+    ...state,
+    active: snapshot,
+    pendingPrompt: null,
+    snapshots: shouldRecord ? [...state.snapshots, snapshot] : state.snapshots,
+  };
+}
+
+function validateConfigState(value) {
+  if (!isObject(value) || value.v !== CONFIG_STATE_VERSION) {
+    throw new TypeError('dsh-model-performance: unsupported perfConfig state version');
+  }
+  if (!Number.isSafeInteger(value.inherited) || value.inherited < 0 || !Array.isArray(value.snapshots)) {
+    throw new TypeError('dsh-model-performance: malformed perfConfig state');
+  }
+  return value;
+}
+
+/** Host-only session projection for the effective harness configuration. */
+export const configProjection = {
+  key: CONFIG_PROJECTION_KEY,
+  stateVersion: CONFIG_STATE_VERSION,
+  stateSchema: { parse: validateConfigState },
+  init: (header, inheritedEventCount) => createInitialConfigState(inheritedEventCount, header),
+  apply: applyConfigEvent,
+};
+
+const CONFIG_IMPACT_MAX_MS = MS_PER_DAY;
+const CONFIG_CHANGE_LIMIT = 20;
+
+function snapshotSummary(snapshot) {
+  return {
+    provider: snapshot.provider,
+    model: snapshot.model,
+    modelKey: snapshot.modelKey,
+    reasoningEffort: snapshot.reasoningEffort,
+    maxTokens: snapshot.maxTokens,
+    toolCount: snapshot.toolCount,
+    promptChars: snapshot.promptChars,
+    agentPreset: snapshot.agentPreset,
+  };
+}
+
+function diffToolNames(previous, next) {
+  const before = new Set(previous.toolNames ?? []);
+  const after = new Set(next.toolNames ?? []);
+  const added = [];
+  const removed = [];
+  for (const name of after) if (!before.has(name)) added.push(name);
+  for (const name of before) if (!after.has(name)) removed.push(name);
+  added.sort();
+  removed.sort();
+  return { added, removed };
+}
+
+function diffConfigSnapshots(previous, next) {
+  const diffs = [];
+  if (previous.modelKey !== next.modelKey) {
+    diffs.push({ kind: 'model', from: previous.modelKey, to: next.modelKey });
+  }
+  if (previous.reasoningEffort !== next.reasoningEffort) {
+    diffs.push({ kind: 'reasoning', from: previous.reasoningEffort, to: next.reasoningEffort });
+  }
+  if (previous.maxTokens !== next.maxTokens) {
+    diffs.push({ kind: 'maxTokens', from: previous.maxTokens, to: next.maxTokens });
+  }
+  if (previous.agentPreset !== next.agentPreset) {
+    diffs.push({ kind: 'agentPreset', from: previous.agentPreset, to: next.agentPreset });
+  }
+  if (previous.toolsHash !== next.toolsHash || previous.toolCount !== next.toolCount) {
+    const { added, removed } = diffToolNames(previous, next);
+    diffs.push({
+      kind: 'tools',
+      from: previous.toolCount,
+      to: next.toolCount,
+      added,
+      removed,
+    });
+  }
+  return diffs;
+}
+
+function makeConfigChange(previous, next, diffs, scope) {
+  return {
+    id: `${next.sessionId}:${next.seq ?? next.time}:${scope}`,
+    scope,
+    seq: next.seq,
+    time: next.time,
+    stepStartTime: next.stepStartTime ?? next.time,
+    sessionId: next.sessionId,
+    sessionTitle: next.sessionTitle ?? null,
+    cwd: next.cwd ?? null,
+    agentPreset: next.agentPreset ?? null,
+    kinds: [...new Set(diffs.map((diff) => diff.kind))],
+    diffs,
+    before: snapshotSummary(previous),
+    after: snapshotSummary(next),
+  };
+}
+
+function summarizeConfigPeriod(entries, range, scope) {
+  const acc = createAccumulator();
+  let sessions = 0;
+  if (!(range.from < range.to)) {
+    return { from: range.from, to: range.to, sessions: 0, requests: 0 };
+  }
+  for (const entry of entries) {
+    if (scope !== null) {
+      if ((entry.cwd ?? null) !== scope.cwd) continue;
+      const preset = entry.agentPreset ?? entry.configState?.agentPreset ?? null;
+      if (preset !== scope.agentPreset) continue;
+    }
+    const analysis = analyzeEntry(entry, range, null);
+    if (!analysis.hasActivity) continue;
+    sessions += 1;
+    mergeAccumulator(acc, analysis.acc);
+  }
+  const final = finalizeAccumulator(acc);
+  return {
+    from: range.from,
+    to: range.to,
+    sessions,
+    requests: final.requests,
+    totalTokens: final.totalTokens,
+    promptTokens: final.promptTokens,
+    cacheHitRate: final.cacheHitRate,
+    avgIsl: final.avgIsl,
+    avgOsl: final.avgOsl,
+    avgTtftMs: final.avgTtftMs,
+    avgTpotMs: final.avgTpotMs,
+    avgSpeedTps: final.avgSpeedTps,
+    avgE2eMs: final.avgE2eMs,
+  };
+}
+
+function configSnapshotEntries(entries) {
+  const snapshots = [];
+  for (const entry of entries) {
+    const state = entry.configState;
+    if (!isObject(state) || !Array.isArray(state.snapshots)) continue;
+    const preset = entry.agentPreset ?? state.agentPreset ?? null;
+    for (const snapshot of state.snapshots) {
+      if (!isObject(snapshot) || !Number.isFinite(snapshot.time)) continue;
+      snapshots.push({
+        ...snapshot,
+        sessionId: entry.sessionId,
+        sessionTitle: entry.title ?? null,
+        cwd: entry.cwd ?? null,
+        agentPreset: snapshot.agentPreset ?? preset,
+      });
+    }
+  }
+  snapshots.sort((left, right) => left.time - right.time
+    || (left.seq ?? 0) - (right.seq ?? 0)
+    || left.sessionId.localeCompare(right.sessionId));
+  return snapshots;
+}
+
+function latestConfigTime(entries) {
+  let latest = null;
+  for (const entry of entries) {
+    const state = entry.configState;
+    if (isObject(state) && Array.isArray(state.snapshots)) {
+      for (const snapshot of state.snapshots) {
+        latest = maxOf(latest, finiteNumber(snapshot.time));
+      }
+    }
+    const turns = Array.isArray(entry.state?.turns) ? entry.state.turns : [];
+    for (const turn of turns) {
+      if (!Array.isArray(turn.steps)) continue;
+      for (const step of turn.steps) latest = maxOf(latest, finiteNumber(step.startTime));
+    }
+  }
+  return latest;
+}
+
+function attachConfigImpact(changes, entries, window, limitTime, scopeFor) {
+  const boundaries = changes.map((change) => finiteNumber(change.stepStartTime) ?? change.time);
+  const from = finiteNumber(window?.from);
+  for (let index = 0; index < changes.length; index += 1) {
+    const change = changes[index];
+    const start = boundaries[index];
+    const nextStart = index + 1 < boundaries.length ? boundaries[index + 1] : limitTime;
+    if (!Number.isFinite(start) || !Number.isFinite(nextStart) || nextStart <= start) {
+      change.impact = null;
+      continue;
+    }
+    let duration = Math.min(CONFIG_IMPACT_MAX_MS, nextStart - start);
+    let beforeStart = start - duration;
+    if (from !== null) beforeStart = Math.max(beforeStart, from);
+    if (index > 0) beforeStart = Math.max(beforeStart, boundaries[index - 1]);
+    duration = Math.min(duration, start - beforeStart);
+    if (!(duration > 0)) {
+      change.impact = null;
+      continue;
+    }
+    const before = summarizeConfigPeriod(entries, { from: beforeStart, to: start }, scopeFor(change));
+    const after = summarizeConfigPeriod(entries, { from: start, to: start + duration }, scopeFor(change));
+    change.impact = {
+      durationMs: duration,
+      before,
+      after,
+      deltas: {
+        requests: computeDelta(after.requests, before.requests),
+        avgTtftMs: computeDelta(after.avgTtftMs, before.avgTtftMs),
+        avgTpotMs: computeDelta(after.avgTpotMs, before.avgTpotMs),
+        avgSpeedTps: computeDelta(after.avgSpeedTps, before.avgSpeedTps),
+        cacheHitRate: computeDelta(after.cacheHitRate, before.cacheHitRate),
+        avgIsl: computeDelta(after.avgIsl, before.avgIsl),
+        avgE2eMs: computeDelta(after.avgE2eMs, before.avgE2eMs),
+      },
+    };
+  }
+  return changes;
+}
+
+/**
+ * Build the cross-Session harness-config change timeline.
+ *
+ * Two streams are detected separately:
+ * - `global`: route / reasoning / maxTokens / preset / tool-catalog differences
+ *   between consecutive snapshots anywhere in the window.
+ * - `project`: a changed rendered system prompt, compared only inside the same
+ *   cwd + preset so switching projects is not mistaken for an instruction change.
+ */
+function buildConfigChanges(entries, window, options = {}) {
+  const snapshots = configSnapshotEntries(entries);
+  if (snapshots.length === 0) return [];
+
+  const globalChanges = [];
+  let previous = null;
+  for (const snapshot of snapshots) {
+    if (previous !== null) {
+      const diffs = diffConfigSnapshots(previous, snapshot);
+      if (diffs.length > 0) globalChanges.push(makeConfigChange(previous, snapshot, diffs, 'global'));
+    }
+    previous = snapshot;
+  }
+
+  const projectChanges = [];
+  const lastByProject = new Map();
+  for (const snapshot of snapshots) {
+    const key = `${snapshot.cwd ?? ''}\u0000${snapshot.agentPreset ?? ''}`;
+    const prior = lastByProject.get(key);
+    if (
+      prior !== undefined
+      && prior.promptHash !== null
+      && snapshot.promptHash !== null
+      && prior.promptHash !== snapshot.promptHash
+    ) {
+      projectChanges.push(makeConfigChange(prior, snapshot, [{
+        kind: 'prompt',
+        from: prior.promptChars,
+        to: snapshot.promptChars,
+      }], 'project'));
+    }
+    lastByProject.set(key, snapshot);
+  }
+
+  const toTime = finiteNumber(window?.to);
+  const now = finiteNumber(options.nowMs);
+  const latest = latestConfigTime(entries);
+  const limitTime = toTime ?? (now !== null ? now : (latest !== null ? latest + 1 : Infinity));
+
+  const from = finiteNumber(window?.from);
+  const inWindow = (change) => {
+    const time = finiteNumber(change.stepStartTime) ?? change.time;
+    if (from !== null && time < from) return false;
+    if (toTime !== null && time >= toTime) return false;
+    return true;
+  };
+
+  attachConfigImpact(globalChanges, entries, window, limitTime, () => null);
+  attachConfigImpact(projectChanges, entries, window, limitTime, (change) => ({
+    cwd: change.cwd ?? null,
+    agentPreset: change.agentPreset ?? null,
+  }));
+
+  return [...globalChanges, ...projectChanges]
+    .filter(inWindow)
+    .sort((left, right) => right.time - left.time
+      || (right.seq ?? 0) - (left.seq ?? 0)
+      || left.scope.localeCompare(right.scope))
+    .slice(0, CONFIG_CHANGE_LIMIT);
+}
 
 function stepView(step) {
   const promptTokens = finiteNumber(step.promptTokens);
@@ -1697,6 +2126,7 @@ export function buildOverview(entries, window, meta = {}) {
   const promptBuckets = buildPromptBuckets(analyses);
   const subagents = buildSubagentSplit(analyses);
   const heatmap = buildHeatmap(entries, window, { modelKey: filterModelKey, tzOffsetMinutes });
+  const configChanges = buildConfigChanges(entries, window, { nowMs: meta.nowMs });
 
   const sessions = analyses.map(({
     entry,
@@ -1764,6 +2194,7 @@ export function buildOverview(entries, window, meta = {}) {
     promptBuckets,
     subagents,
     heatmap,
+    configChanges,
     trend,
     latency: {
       avgTtftMs: final.avgTtftMs,

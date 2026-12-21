@@ -8,8 +8,10 @@
 
 import {
   PROJECTION_KEY,
+  CONFIG_PROJECTION_KEY,
   buildOverview,
   buildSessionDetail,
+  configProjection,
   perfTurnsProjection,
 } from './metrics.js';
 
@@ -198,6 +200,7 @@ export function sessionMayOverlapWindow(
  */
 export function apply(ctx) {
   let projectionRegistration = null;
+  let configProjectionRegistration = null;
 
   ctx.effect(() => {
     const pending = ctx.sessionProjections.register(perfTurnsProjection);
@@ -210,13 +213,26 @@ export function apply(ctx) {
     };
   }, 'dsh-model-performance: perfTurns projection');
 
+  ctx.effect(() => {
+    const pending = ctx.sessionProjections.register(configProjection);
+    configProjectionRegistration = pending;
+    pending.then(undefined, (error) => {
+      ctx.logger?.warn?.('dsh-model-performance: config projection registration failed:', error);
+    });
+    return () => {
+      void pending.then((handle) => handle.dispose(), () => {});
+    };
+  }, 'dsh-model-performance: perfConfig projection');
+
   // Session id -> { updatedAt, live, entry } for cold Sessions whose log has not
   // changed since the last read. Live Sessions are always refreshed.
   const cache = new Map();
 
   const ensureProjection = async () => {
-    if (projectionRegistration === null) throw new Error('Performance projection is not registered');
-    await projectionRegistration;
+    if (projectionRegistration === null || configProjectionRegistration === null) {
+      throw new Error('Performance projections are not registered');
+    }
+    await Promise.all([projectionRegistration, configProjectionRegistration]);
   };
 
   const readEntry = async (summary, signal) => {
@@ -242,6 +258,10 @@ export function apply(ctx) {
       const stateEntry = ctx.sessionData.getState(observation.data, PROJECTION_KEY);
       if (stateEntry === undefined) throw new Error('Performance projection state is unavailable');
       if (stateEntry.meta?.error === true) throw stateEntry.error ?? new Error('Performance projection failed');
+      const configStateEntry = ctx.sessionData.getState(observation.data, CONFIG_PROJECTION_KEY);
+      if (configStateEntry?.meta?.error === true) {
+        throw configStateEntry.error ?? new Error('Performance config projection failed');
+      }
       const header = observation.header;
       const entry = {
         sessionId: summary.sessionId,
@@ -252,7 +272,9 @@ export function apply(ctx) {
         updatedAt: summary.updatedAt,
         createdAt: header.createdAt,
         running: summary.running === true,
+        agentPreset: header.agentPreset ?? null,
         state: stateEntry.value,
+        configState: configStateEntry?.value ?? null,
       };
       cache.set(summary.sessionId, {
         updatedAt: summary.updatedAt,
