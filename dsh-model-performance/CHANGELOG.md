@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-21
+
+- Add the **Config changes** tab: automatically detects model / reasoning / max-token / preset / tool-catalog / system-prompt changes from session headers, `request/header`, and `system/message`.
+- Each change expands into a before/after, equal-length window comparison (TTFT, TPOT, cache hit, ISL, E2E) with sample counts and a small-sample warning.
+- Add a dedicated `perfConfig` host-only Session projection; existing `perfTurns` state and its cache are untouched.
+
 ## 0.4.0 — 2026-12-19
 
 - Add the **Activity heatmap** card: local weekday × hour grid of request starts, with a Requests / Avg TTFT toggle.

@@ -8,14 +8,15 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ---
 
-## Features (v0.4.0)
+## Features (v0.5.0)
 
 - **Key takeaways**: An insight strip at the top of the overview summarises the most important facts for the selected window: TTFT change versus the comparison window, the slowest model by first-token latency, the single slowest request, retry / unfinished / usage-reporting counts, and subagent share.
 - **Hero KPI Cards with Period-over-Period Comparison**: Defaults to **Today** (`今日`) and compares **Today / 7d / 30d** against the matching elapsed previous window (e.g. yesterday same period) with directional delta arrows (`↑ / ↓`) and baseline values. Displays total tokens (with stacked cache-read / uncached / output bar), completed requests (with usage-reporting-rate pill), cache hit rate gauge, and average ISL / OSL — with instant floating tooltips on bars, deltas, and badges.
 - **Activity & Latency Trend Chart**: Pure-SVG interactive chart supporting **Tokens**, **Requests**, **TTFT**, **TPOT**, **Output rate**, and **Cache hit rate**, automatically bucketed **hourly** (Today), **daily** (7d / 30d), or **weekly** (spans > 60 days) in the browser's local timezone.
 - **Token & Execution Time Breakdown**: SVG donut chart (`cacheRead`, `uncachedInput + cacheWrite`, `output`, plus `reasoningTokens` callout when reported) paired with an execution time split bar (**Prefill / TTFT**, **Decode**, **Tool execution**).
 - **Activity heatmap**: a 7 × 24 local weekday × hour grid of request starts, with a Requests / Avg TTFT toggle and hover details. Respects the current time range and model filter (use 7d / 30d / all for a meaningful pattern).
-- **Analysis tabs**: **Performance & latency** (`P50 / P90 / P95` percentiles with visual P50→P95 spread bars and sample coverage), **Model comparison** (`provider + model` share strip, sorting, and one-click overview filtering), **Slowest requests**, **Projects**, and **Prompt size**.
+- **Config change timeline**: fingerprints `request/header` (route, reasoning effort, max tokens, preset, complete tool catalog) and `system/message` (rendered system prompt) from local session logs, then lists what changed. Each change expands into a before/after, equal-length window comparison (TTFT, TPOT, cache hit, ISL, E2E), with sample counts and a small-sample warning. Model names are normalised out of prompt fingerprints so a model switch is not misreported as a prompt change.
+- **Analysis tabs**: **Performance & latency** (`P50 / P90 / P95` percentiles with visual P50→P95 spread bars and sample coverage), **Model comparison** (`provider + model` share strip, sorting, and one-click overview filtering), **Slowest requests**, **Projects**, **Prompt size**, and **Config changes**.
 - **Slowest requests**: the 10 slowest completed requests in the window, sorted by total model time (step start to assistant message). Shows session / turn / step, start time, TTFT, model time, output tokens, cache hit, and retries; clicking a row opens that session with its turn expanded.
 - **Projects**: groups the current window by session working directory (`cwd`) with session count, requests and share, tokens, cache hit, average TTFT, and average turn E2E.
 - **Prompt size**: buckets completed requests with reported prompt tokens into `< 32K`, `32–128K`, `128–256K`, and `≥ 256K`, with request share, average TTFT / TPOT, output rate, and cache hit rate.
