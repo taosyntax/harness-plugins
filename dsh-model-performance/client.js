@@ -177,6 +177,7 @@ window.__ModuleLoader__.load({
       'projects.col.ttft': ['Avg TTFT', '平均 TTFT'],
       'projects.col.e2e': ['Avg E2E', '平均 E2E'],
       'tabs.promptBuckets': ['Prompt size', '输入大小'],
+      'tabs.changes': ['Config changes ({count})', '配置变更 ({count})'],
       'promptBucket.empty': ['No prompt-token data in this range.', '当前范围内没有输入 Token 数据。'],
       'promptBucket.note': ['Completed requests with reported prompt tokens only; buckets use promptTokens (uncached input + cache read + cache write).', '仅统计有输入 Token 上报的已完成请求；分桶按 promptTokens（未缓存输入 + 缓存读取 + 缓存写入）。'],
       'promptBucket.lt32k': ['< 32K', '< 32K'],
@@ -203,6 +204,27 @@ window.__ModuleLoader__.load({
       'heatmap.day.5': ['Sat', '周六'],
       'heatmap.day.6': ['Sun', '周日'],
       'heatmap.peak': ['Peak {day} {hour}:00 · {requests} requests', '高峰：{day} {hour}:00 · {requests} 次请求'],
+      'changes.hint': ['Detected from request headers and system prompts. Before/after use equal-length windows; small samples are directional only.', '从 request/header 与 system/message 指纹自动检测；前后使用等长窗口，样本不足时仅供参考。'],
+      'changes.empty': ['No configuration changes detected in this range.', '当前范围内没有检测到配置变更。'],
+      'changes.scope.global': ['Runtime', '运行配置'],
+      'changes.scope.project': ['Project instructions', '项目指令'],
+      'changes.kind.model': ['Model', '模型'],
+      'changes.kind.reasoning': ['Reasoning', '推理等级'],
+      'changes.kind.maxTokens': ['Max tokens', '最大 Token'],
+      'changes.kind.agentPreset': ['Preset', 'Agent 预设'],
+      'changes.kind.tools': ['Tools', '工具集'],
+      'changes.kind.prompt': ['System prompt', '系统提示词'],
+      'changes.tools.definitions': ['{count} tools · definitions changed', '{count} 个工具 · 定义有改动'],
+      'changes.tools.list': ['{from} → {to} tools · added {added} · removed {removed}', '{from} → {to} 个工具 · 新增 {added} · 移除 {removed}'],
+      'changes.prompt': ['{from} → {to} chars', '{from} → {to} 字符'],
+      'changes.before': ['Before', '变更前'],
+      'changes.after': ['After', '变更后'],
+      'changes.sample': ['{sessions} sessions · {requests} requests', '{sessions} 个会话 · {requests} 次请求'],
+      'changes.window': ['{duration} before / after', '前后各 {duration}'],
+      'changes.smallSample': ['Small sample', '样本不足'],
+      'changes.noImpact': ['Not enough activity around this change for a before/after comparison.', '这条变更前后活动太少，无法做前后对照。'],
+      'changes.openSession': ['Open session', '查看会话'],
+      'changes.impactTitle': ['Before → after', '变更前 → 变更后'],
       'perf.title': ['Inference performance and latency', '推理性能与延迟'],
       'perf.ttft': ['TTFT', 'TTFT'],
       'perf.tpot': ['TPOT', 'TPOT'],
@@ -1021,6 +1043,118 @@ window.__ModuleLoader__.load({
       .dsh-perf-heatmap-cell[data-tip='true']:hover {
         outline: 1px solid var(--perf-accent);
         outline-offset: 1px;
+      }
+
+      /* Config change timeline */
+      .dsh-perf-changes-body { padding: 12px 16px 14px; }
+      .dsh-perf-changes-hint {
+        margin-bottom: 10px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-change-list { display: grid; gap: 8px; }
+      .dsh-perf-change {
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 10px;
+        background: var(--dsw-alias-bg-layer-1);
+        overflow: hidden;
+      }
+      .dsh-perf-change--selected {
+        border-color: color-mix(in srgb, var(--perf-accent) 45%, var(--dsw-alias-border-l1));
+      }
+      .dsh-perf-change-head {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        width: 100%;
+        padding: 9px 12px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .dsh-perf-change-head:hover { background: var(--dsw-alias-bg-layer-2); }
+      .dsh-perf-change-time {
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .dsh-perf-change-kinds { font-size: 12.5px; font-weight: 600; }
+      .dsh-perf-change-session {
+        margin-left: auto;
+        max-width: 320px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-change-detail {
+        padding: 0 12px 12px;
+        border-top: 1px solid var(--dsw-alias-border-l1);
+      }
+      .dsh-perf-change-diffs { display: grid; gap: 5px; padding: 10px 0 4px; }
+      .dsh-perf-change-diff { display: flex; gap: 10px; font-size: 12px; line-height: 1.5; }
+      .dsh-perf-change-difflabel {
+        flex: none;
+        min-width: 72px;
+        color: var(--dsw-alias-label-secondary);
+      }
+      .dsh-perf-change-diffval { overflow-wrap: anywhere; }
+      .dsh-perf-change-noimpact {
+        padding: 8px 0 10px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-change-impact {
+        margin-bottom: 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 8px;
+      }
+      .dsh-perf-change-impact-head {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .dsh-perf-change-impact-title { font-size: 12px; font-weight: 600; }
+      .dsh-perf-change-samples {
+        margin-bottom: 8px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-change-metrics {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .dsh-perf-change-metric {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-2);
+      }
+      .dsh-perf-change-metric-label {
+        color: var(--dsw-alias-label-secondary);
+        font-size: 11px;
+      }
+      .dsh-perf-change-metric-values {
+        font-size: 12.5px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      @media (max-width: 900px) {
+        .dsh-perf-change-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
 
       /* Tabbed Analysis Card (Latency + Models) */
@@ -2839,7 +2973,9 @@ window.__ModuleLoader__.load({
       slowRequests,
       projects,
       promptBuckets,
+      configChanges,
       onOpenSlowRequest,
+      onOpenConfigSession,
       activeModelKey,
       onToggleModel,
       colorMap,
@@ -2849,6 +2985,11 @@ window.__ModuleLoader__.load({
       const slowList = Array.isArray(slowRequests) ? slowRequests : [];
       const projectList = Array.isArray(projects) ? projects : [];
       const promptBucketList = Array.isArray(promptBuckets) ? promptBuckets : [];
+      const configChangeList = Array.isArray(configChanges) ? configChanges : [];
+      const [selectedChangeId, setSelectedChangeId] = useState(null);
+      const selectedConfigChange = configChangeList.find((item) => item.id === selectedChangeId)
+        ?? configChangeList[0]
+        ?? null;
 
       const sortedModels = useMemo(() => {
         const items = Array.isArray(models) ? [...models] : [];
@@ -3014,6 +3155,126 @@ window.__ModuleLoader__.load({
                   h('th', { scope: 'col', className: 'dsh-perf-num' }, t('promptBucket.col.cache')))),
               h('tbody', null, promptBucketRows))));
 
+      const configModelValue = (value) => (
+        value === null || value === undefined ? '—' : String(value).replace('::', ' · ')
+      );
+      const describeConfigDiff = (diff) => {
+        if (diff.kind === 'model') {
+          return `${configModelValue(diff.from)} → ${configModelValue(diff.to)}`;
+        }
+        if (diff.kind === 'tools') {
+          const added = Array.isArray(diff.added) ? diff.added : [];
+          const removed = Array.isArray(diff.removed) ? diff.removed : [];
+          if (added.length === 0 && removed.length === 0) {
+            return t('changes.tools.definitions', { count: formatNumber(diff.to) });
+          }
+          return t('changes.tools.list', {
+            from: formatNumber(diff.from),
+            to: formatNumber(diff.to),
+            added: added.join(', ') || '—',
+            removed: removed.join(', ') || '—',
+          });
+        }
+        if (diff.kind === 'prompt') {
+          return t('changes.prompt', { from: formatNumber(diff.from), to: formatNumber(diff.to) });
+        }
+        if (diff.kind === 'maxTokens') {
+          return `${formatNumber(diff.from)} → ${formatNumber(diff.to)}`;
+        }
+        return `${diff.from ?? '—'} → ${diff.to ?? '—'}`;
+      };
+
+      const configChangeMetrics = [
+        { key: 'avgTtftMs', label: t('perf.ttft'), format: formatMs, polarity: 'lower-better' },
+        { key: 'avgTpotMs', label: t('perf.tpot'), format: formatMs, polarity: 'lower-better' },
+        { key: 'cacheHitRate', label: t('models.col.cache'), format: formatPercent, polarity: 'higher-better' },
+        { key: 'avgIsl', label: t('tip.isl'), format: formatTokens, polarity: 'neutral' },
+        { key: 'avgE2eMs', label: t('perf.e2e'), format: formatMs, polarity: 'lower-better' },
+      ];
+
+      const configChangeRows = configChangeList.map((change) => {
+        const isSelected = selectedConfigChange !== null && selectedConfigChange.id === change.id;
+        const impact = change.impact ?? null;
+        const smallSample = impact !== null
+          && ((impact.before?.requests ?? 0) < 20 || (impact.after?.requests ?? 0) < 20);
+
+        const head = h('button', {
+          type: 'button',
+          className: 'dsh-perf-change-head',
+          'aria-expanded': isSelected,
+          onClick: () => setSelectedChangeId(change.id),
+        },
+        h('span', { className: 'dsh-perf-change-time' }, formatLocalTime(change.time)),
+        h('span', { className: 'dsh-perf-badge' }, t(`changes.scope.${change.scope}`)),
+        h('span', { className: 'dsh-perf-change-kinds' },
+          change.kinds.map((kind) => t(`changes.kind.${kind}`)).join(' · ')),
+        h('span', { className: 'dsh-perf-change-session' }, change.sessionTitle || change.sessionId));
+
+        if (!isSelected) {
+          return h('div', { key: change.id, className: 'dsh-perf-change' }, head);
+        }
+
+        const diffNodes = change.diffs.map((diff, index) => h('div', {
+          key: index,
+          className: 'dsh-perf-change-diff',
+        },
+        h('span', { className: 'dsh-perf-change-difflabel' }, t(`changes.kind.${diff.kind}`)),
+        h('span', { className: 'dsh-perf-change-diffval' }, describeConfigDiff(diff))));
+
+        const metricNodes = impact === null
+          ? null
+          : configChangeMetrics.map((spec) => h('div', {
+            key: spec.key,
+            className: 'dsh-perf-change-metric',
+          },
+          h('span', { className: 'dsh-perf-change-metric-label' }, spec.label),
+          h('span', { className: 'dsh-perf-change-metric-values' },
+            `${spec.format(impact.before?.[spec.key])} → ${spec.format(impact.after?.[spec.key])}`),
+          h(DeltaTag, { delta: impact.deltas?.[spec.key], polarity: spec.polarity })));
+
+        const impactNode = impact === null
+          ? h('div', { className: 'dsh-perf-change-noimpact' }, t('changes.noImpact'))
+          : h('div', { className: 'dsh-perf-change-impact' },
+            h('div', { className: 'dsh-perf-change-impact-head' },
+              h('span', { className: 'dsh-perf-change-impact-title' }, t('changes.impactTitle')),
+              h('span', { className: 'dsh-perf-badge' },
+                t('changes.window', { duration: formatMs(impact.durationMs) })),
+              smallSample
+                ? h('span', { className: 'dsh-perf-pill dsh-perf-pill--warn' }, t('changes.smallSample'))
+                : null),
+            h('div', { className: 'dsh-perf-change-samples' },
+              `${t('changes.before')} ${t('changes.sample', {
+                sessions: formatNumber(impact.before?.sessions ?? 0),
+                requests: formatNumber(impact.before?.requests ?? 0),
+              })}`,
+              ' → ',
+              `${t('changes.after')} ${t('changes.sample', {
+                sessions: formatNumber(impact.after?.sessions ?? 0),
+                requests: formatNumber(impact.after?.requests ?? 0),
+              })}`),
+            h('div', { className: 'dsh-perf-change-metrics' }, metricNodes));
+
+        return h('div', {
+          key: change.id,
+          className: 'dsh-perf-change dsh-perf-change--selected',
+        },
+        head,
+        h('div', { className: 'dsh-perf-change-detail' },
+          h('div', { className: 'dsh-perf-change-diffs' }, diffNodes),
+          impactNode,
+          h('button', {
+            type: 'button',
+            className: 'dsh-perf-insight-link',
+            onClick: () => onOpenConfigSession?.(change),
+          }, t('changes.openSession'))));
+      });
+
+      const configChangeTab = configChangeList.length === 0
+        ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('changes.empty'))
+        : h('div', { className: 'dsh-perf-changes-body' },
+          h('div', { className: 'dsh-perf-changes-hint' }, t('changes.hint')),
+          h('div', { className: 'dsh-perf-change-list' }, configChangeRows));
+
       return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card' },
         h('div', { className: 'dsh-perf-card-head' },
           h('div', { className: 'dsh-perf-tabs', role: 'tablist', 'aria-label': t('tabs.label') },
@@ -3051,7 +3312,14 @@ window.__ModuleLoader__.load({
               className: 'dsh-perf-tab',
               'aria-selected': activeTab === 'promptBuckets',
               onClick: () => onTabChange('promptBuckets'),
-            }, t('tabs.promptBuckets'))),
+            }, t('tabs.promptBuckets')),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-perf-tab',
+              'aria-selected': activeTab === 'changes',
+              onClick: () => onTabChange('changes'),
+            }, t('tabs.changes', { count: formatNumber(configChangeList.length) }))),
           activeTab === 'models' && sortedModels.length > 0
             ? h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.title') },
               MODEL_SORTS.map((id) => h('button', {
@@ -3155,7 +3423,9 @@ window.__ModuleLoader__.load({
               ? projectsTab
               : activeTab === 'promptBuckets'
                 ? promptBucketTab
-                : sortedModels.length === 0
+                : activeTab === 'changes'
+                  ? configChangeTab
+                  : sortedModels.length === 0
                 ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('models.empty'))
                 : h(React.Fragment, null,
               totalShareWeight > 0
@@ -3703,6 +3973,11 @@ window.__ModuleLoader__.load({
         if (session) onOpenSession(session, item.turn);
       };
 
+      const openConfigSession = (change) => {
+        const session = data.sessions.find((entry) => entry.sessionId === change.sessionId);
+        if (session) onOpenSession(session);
+      };
+
       const insightsCard = h(InsightsCard, {
         t,
         data,
@@ -3722,7 +3997,9 @@ window.__ModuleLoader__.load({
         slowRequests: data.slowRequests,
         projects: data.projects,
         promptBuckets: data.promptBuckets,
+        configChanges: data.configChanges,
         onOpenSlowRequest: openSlowRequest,
+        onOpenConfigSession: openConfigSession,
         activeModelKey: modelKey,
         onToggleModel,
         colorMap,
