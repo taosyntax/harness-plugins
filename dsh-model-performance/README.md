@@ -6,6 +6,8 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ![Performance overview](assets/screenshot-1.png)
 
+![Config change timeline](assets/screenshot-2.png)
+
 ---
 
 ## Features (v0.5.0)
