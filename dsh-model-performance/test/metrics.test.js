@@ -6,6 +6,7 @@ import {
   buildSessionDetail,
   createInitialState,
   perfTurnsProjection,
+  configProjection,
 } from '../metrics.js';
 
 function event(seq, type, time, data) {
@@ -812,4 +813,133 @@ test('overview heatmap groups requests by local weekday and hour', () => {
   const shiftedCell = shifted.heatmap.cells.find((item) => item.requests === 1);
   assert.ok(shiftedCell);
   assert.notEqual(shiftedCell.hour, cell.hour);
+});
+
+// ---- Harness config change timeline ----
+
+function configStateFor({ time, provider = 'p1', model = 'm1', tools = [{ name: 'read', description: 'read a file', parameters: {} }], prompt = 'You are powered by <model>.' }) {
+  let state = configProjection.init({ agentPreset: 'standard' }, 0);
+  state = configProjection.apply(state, event(0, 'system/message', time - 2, {
+    message: { content: [{ type: 'text', text: prompt }] },
+  }));
+  state = configProjection.apply(state, event(1, 'request/header', time - 1, {
+    reason: 'initial',
+    header: { config: { provider, model }, tools },
+  }));
+  return state;
+}
+
+test('config projection records snapshots and normalizes the model name in the system prompt', () => {
+  let state = configProjection.init({ agentPreset: 'standard' }, 0);
+  state = configProjection.apply(state, event(0, 'system/message', 10, {
+    message: { content: [{ type: 'text', text: 'You are powered by m1.' }] },
+  }));
+  state = configProjection.apply(state, event(1, 'step/start', 100, { turn: 1, step: 1 }));
+  state = configProjection.apply(state, event(2, 'request/header', 110, {
+    reason: 'initial',
+    header: { config: { provider: 'p1', model: 'm1' }, tools: [{ name: 'read', description: 'r', parameters: {} }] },
+  }));
+  assert.equal(state.snapshots.length, 1);
+  assert.equal(state.snapshots[0].stepStartTime, 100);
+
+  state = configProjection.apply(state, event(3, 'system/message', 180, {
+    message: { content: [{ type: 'text', text: 'You are powered by m2.' }] },
+  }));
+  state = configProjection.apply(state, event(4, 'step/start', 190, { turn: 2, step: 1 }));
+  state = configProjection.apply(state, event(5, 'request/header', 200, {
+    reason: 'change',
+    header: { config: { provider: 'p1', model: 'm2' }, tools: [{ name: 'read', description: 'r', parameters: {} }] },
+  }));
+  assert.equal(state.snapshots.length, 2);
+  assert.equal(state.snapshots[0].promptHash, state.snapshots[1].promptHash);
+  assert.equal(state.snapshots[0].model, 'm1');
+  assert.equal(state.snapshots[1].model, 'm2');
+});
+
+test('overview records model config changes with before/after impact', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }), {
+    sessionId: 's1',
+    configState: configStateFor({
+      time: 1000,
+      provider: 'p1',
+      model: 'm1',
+      prompt: 'You are powered by m1.',
+    }),
+  });
+  const s2 = entry(oneStepState(2000, { ttftMs: 500, decodeMs: 900, provider: 'p1', model: 'm2' }), {
+    sessionId: 's2',
+    title: 'Session two',
+    configState: configStateFor({
+      time: 2000,
+      provider: 'p1',
+      model: 'm2',
+      prompt: 'You are powered by m2.',
+    }),
+  });
+  const overview = buildOverview([s1, s2], { from: 0, to: 5000 }, { nowMs: 5000 });
+  assert.equal(overview.configChanges.length, 1);
+  const change = overview.configChanges[0];
+  assert.equal(change.scope, 'global');
+  assert.equal(change.sessionId, 's2');
+  assert.deepEqual(change.kinds, ['model']);
+  assert.equal(change.diffs[0].from, 'p1::m1');
+  assert.equal(change.diffs[0].to, 'p1::m2');
+  assert.equal(change.impact.before.requests, 1);
+  assert.equal(change.impact.after.requests, 1);
+  assert.equal(change.impact.before.avgTtftMs, 100);
+  assert.equal(change.impact.after.avgTtftMs, 500);
+  assert.equal(change.impact.deltas.avgTtftMs.pct, 4);
+});
+
+test('overview reports a project system-prompt change separately from runtime config', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }), {
+    sessionId: 's1',
+    configState: configStateFor({ time: 1000, prompt: 'Rule set one.' }),
+  });
+  const s2 = entry(oneStepState(3000, { ttftMs: 200, decodeMs: 900, provider: 'p1', model: 'm1' }), {
+    sessionId: 's2',
+    configState: configStateFor({ time: 3000, prompt: 'Rule set two.' }),
+  });
+  const overview = buildOverview([s1, s2], { from: 0, to: 5000 }, { nowMs: 5000 });
+  assert.equal(overview.configChanges.length, 1);
+  assert.equal(overview.configChanges[0].scope, 'project');
+  assert.deepEqual(overview.configChanges[0].kinds, ['prompt']);
+  assert.equal(overview.configChanges[0].diffs[0].from, 'Rule set one.'.length);
+  assert.equal(overview.configChanges[0].diffs[0].to, 'Rule set two.'.length);
+});
+
+test('overview reports tool definition changes as a config change', () => {
+  const tools = [{ name: 'read', description: 'read', parameters: {} }];
+  const tools2 = [...tools, { name: 'search', description: 'search', parameters: {} }];
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }), {
+    sessionId: 's1',
+    configState: configStateFor({ time: 1000, tools }),
+  });
+  const s2 = entry(oneStepState(2000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }), {
+    sessionId: 's2',
+    configState: configStateFor({ time: 2000, tools: tools2 }),
+  });
+  const overview = buildOverview([s1, s2], { from: 0, to: 5000 }, { nowMs: 5000 });
+  assert.equal(overview.configChanges.length, 1);
+  assert.equal(overview.configChanges[0].kinds[0], 'tools');
+  const diff = overview.configChanges[0].diffs[0];
+  assert.equal(diff.from, 1);
+  assert.equal(diff.to, 2);
+  assert.deepEqual(diff.added, ['search']);
+  assert.deepEqual(diff.removed, []);
+});
+
+test('config projection ignores inherited snapshots', () => {
+  let state = configProjection.init({ agentPreset: 'standard' }, 2);
+  state = configProjection.apply(state, event(0, 'system/message', 10, {
+    message: { content: [{ type: 'text', text: 'old' }] },
+  }));
+  state = configProjection.apply(state, event(1, 'request/header', 20, {
+    header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
+  }));
+  assert.equal(state.snapshots.length, 0);
+  state = configProjection.apply(state, event(2, 'request/header', 30, {
+    header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
+  }));
+  assert.equal(state.snapshots.length, 1);
 });

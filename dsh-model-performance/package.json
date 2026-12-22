@@ -1,6 +1,6 @@
 {
   "name": "dsh-model-performance",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Cross-session, per-model, and per-turn performance analytics for DeepSeek Harness: TTFT, TPOT, E2E, tokens, cache hit rate, trend charts, and latency percentiles from local session logs.",
   "license": "MIT",
   "author": "taosyntax",
