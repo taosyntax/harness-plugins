@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 — 2026-12-22
+
+- Fix the “View slowest requests” insight link: it now switches to the Slowest requests tab and scrolls the analysis card into view.
+
 ## 0.5.0 — 2026-12-21
 
 - Add the **Config changes** tab: automatically detects model / reasoning / max-token / preset / tool-catalog / system-prompt changes from session headers, `request/header`, and `system/message`.

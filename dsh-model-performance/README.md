@@ -10,7 +10,7 @@ Open **Performance** (`性能分析`) in the left sidebar to inspect TTFT, TPOT,
 
 ---
 
-## Features (v0.5.0)
+## Features (v0.5.1)
 
 - **Key takeaways**: An insight strip at the top of the overview summarises the most important facts for the selected window: TTFT change versus the comparison window, the slowest model by first-token latency, the single slowest request, retry / unfinished / usage-reporting counts, and subagent share.
 - **Hero KPI Cards with Period-over-Period Comparison**: Defaults to **Today** (`今日`) and compares **Today / 7d / 30d** against the matching elapsed previous window (e.g. yesterday same period) with directional delta arrows (`↑ / ↓`) and baseline values. Displays total tokens (with stacked cache-read / uncached / output bar), completed requests (with usage-reporting-rate pill), cache hit rate gauge, and average ISL / OSL — with instant floating tooltips on bars, deltas, and badges.
