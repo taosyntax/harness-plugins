@@ -1158,7 +1158,7 @@ window.__ModuleLoader__.load({
       }
 
       /* Tabbed Analysis Card (Latency + Models) */
-      .dsh-perf-analysis-card { margin-bottom: 14px; overflow: hidden; }
+      .dsh-perf-analysis-card { margin-bottom: 14px; overflow: hidden; scroll-margin-top: 12px; }
       .dsh-perf-share-wrap {
         padding: 11px 16px;
         border-bottom: 1px solid var(--dsw-alias-border-l1);
@@ -2979,6 +2979,7 @@ window.__ModuleLoader__.load({
       activeModelKey,
       onToggleModel,
       colorMap,
+      cardRef,
     }) {
       const tipCtx = useContext(TooltipContext);
       const [modelSort, setModelSort] = useState('requests');
@@ -3275,7 +3276,7 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dsh-perf-changes-hint' }, t('changes.hint')),
           h('div', { className: 'dsh-perf-change-list' }, configChangeRows));
 
-      return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card' },
+      return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card', ref: cardRef },
         h('div', { className: 'dsh-perf-card-head' },
           h('div', { className: 'dsh-perf-tabs', role: 'tablist', 'aria-label': t('tabs.label') },
             h('button', {
@@ -3752,6 +3753,7 @@ window.__ModuleLoader__.load({
       colorMap,
     }) {
       const tipCtx = useContext(TooltipContext);
+      const analysisCardRef = useRef(null);
       const { cards, latency, sample } = data;
       const comparison = data.comparison ?? null;
       const compareLabel = range !== 'all' && comparison !== null
@@ -3978,11 +3980,18 @@ window.__ModuleLoader__.load({
         if (session) onOpenSession(session);
       };
 
+      const showSlowestRequests = () => {
+        onAnalysisTabChange('requests');
+        requestAnimationFrame(() => {
+          analysisCardRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+      };
+
       const insightsCard = h(InsightsCard, {
         t,
         data,
         compareLabel,
-        onShowSlowest: () => onAnalysisTabChange('requests'),
+        onShowSlowest: showSlowestRequests,
       });
 
       const analysisTabs = h(AnalysisTabCard, {
@@ -4003,6 +4012,7 @@ window.__ModuleLoader__.load({
         activeModelKey: modelKey,
         onToggleModel,
         colorMap,
+        cardRef: analysisCardRef,
       });
 
       const sessionRows = visibleSessions.map((session) => {
