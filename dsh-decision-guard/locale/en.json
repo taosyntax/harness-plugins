@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Decision guard",
+    "description": "Local-first project decision ledger: import confirmed decisions from a Markdown handoff document, search them, and recall only relevant decisions before model steps. Adds decision_search, decision_record, decision_supersede and /decision commands. Reads and writes .dsh/decision-guard/decisions.json in the workspace; nothing is uploaded."
+  }
+}

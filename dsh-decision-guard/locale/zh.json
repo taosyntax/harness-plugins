@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "决策守卫",
+    "description": "本地项目决策账本：从 Markdown handoff 文档导入已确认决策，支持搜索，并在模型步骤前只召回与当前任务相关的决策。新增 decision_search、decision_record、decision_supersede 工具和 /decision 命令。只读写工作区里的 .dsh/decision-guard/decisions.json，不上传任何数据。"
+  }
+}
