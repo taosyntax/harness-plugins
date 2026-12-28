@@ -1,0 +1,53 @@
+{
+  "name": "dsh-decision-guard",
+  "version": "0.1.0",
+  "description": "Local-first project decision ledger for DeepSeek Harness: import Markdown decisions, search and recall them before model steps, and flag likely conflicts.",
+  "license": "MIT",
+  "author": "taosyntax",
+  "homepage": "https://github.com/taosyntax/harness-plugins/tree/main/dsh-decision-guard#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taosyntax/harness-plugins.git",
+    "directory": "dsh-decision-guard"
+  },
+  "bugs": {
+    "url": "https://github.com/taosyntax/harness-plugins/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "decision-log",
+    "decision-guard",
+    "memory",
+    "project-memory"
+  ],
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "decisions.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}
