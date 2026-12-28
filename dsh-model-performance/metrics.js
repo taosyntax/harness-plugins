@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 export const PROJECTION_KEY = 'perfTurns';
 export const PROJECTION_STATE_VERSION = 2;
 export const CONFIG_PROJECTION_KEY = 'perfConfig';
-export const CONFIG_STATE_VERSION = 1;
+export const CONFIG_STATE_VERSION = 2;
 
 const PROMPT_PREVIEW_LIMIT = 80;
 const NORMAL_END_KINDS = new Set(['completed', 'max-tokens']);
@@ -682,14 +682,86 @@ function systemMessageText(message) {
   return text;
 }
 
+function textOfContentBlock(block) {
+  if (typeof block === 'string') return block;
+  return isObject(block) && block.type === 'text' && typeof block.text === 'string' ? block.text : '';
+}
+
+function textAtContentIndex(content, index) {
+  if (!Array.isArray(content)) return typeof content === 'string' ? content : '';
+  const indices = Array.isArray(index) ? index : (Number.isInteger(index) ? [index] : []);
+  let text = '';
+  for (const itemIndex of indices) text += textOfContentBlock(content[itemIndex]);
+  return text;
+}
+
+/**
+ * A `system/message` can be either a full system prompt or an incremental
+ * update of one or more named sections. `source.sections[].contentIndex`
+ * points into the message's content blocks; `noticeIndex` blocks are
+ * replacement notices, not prompt text. Rebuild the section map so a
+ * one-section substitution is never mistaken for a 152 → 23,274 character
+ * replacement of the whole prompt.
+ */
+function updatePromptSections(previous, message) {
+  const content = message?.content;
+  const source = message?.source;
+  const sections = isObject(source) && source.kind === 'system-prompt' && Array.isArray(source.sections)
+    ? source.sections
+    : null;
+
+  if (sections === null) {
+    const text = systemMessageText(message);
+    if (text === '') return null;
+    return [{ name: '__system__', order: 0, text }];
+  }
+
+  const map = new Map((Array.isArray(previous) ? previous : [])
+    .filter((section) => isObject(section) && typeof section.name === 'string')
+    .map((section) => [section.name, section]));
+  for (const section of sections) {
+    const name = nonEmptyString(section?.name);
+    if (name === null) continue;
+    if (typeof section.state === 'string' && section.state !== 'active') {
+      map.delete(name);
+      continue;
+    }
+    const current = map.get(name);
+    map.set(name, {
+      name,
+      order: finiteNumber(section.order) ?? current?.order ?? 0,
+      text: textAtContentIndex(content, section.contentIndex),
+    });
+  }
+  return [...map.values()].sort((left, right) => left.order - right.order
+    || left.name.localeCompare(right.name));
+}
+
 /**
  * The rendered system prompt embeds the model name (e.g. "powered by the … model").
  * Replace it before hashing so a model switch alone is not reported as a prompt change.
  */
-function promptFingerprint(text, model) {
+function promptFingerprint(sections, model) {
   const modelName = nonEmptyString(model);
-  const normalized = modelName === null ? text : text.split(modelName).join('<model>');
-  return { promptChars: text.length, promptHash: sha1Hex(normalized) };
+  const normalized = (Array.isArray(sections) ? sections : []).map((section) => ({
+    name: typeof section.name === 'string' ? section.name : '',
+    order: finiteNumber(section.order) ?? 0,
+    text: modelName === null
+      ? String(section.text ?? '')
+      : String(section.text ?? '').split(modelName).join('<model>'),
+  }));
+  const flattenedPrompt = normalized.map((section) => section.text).join('\n');
+  const promptChars = flattenedPrompt.length;
+  return {
+    promptChars,
+    promptHash: normalized.length > 0
+      // Hash the flattened text, not section names/orders: a legacy full-prompt
+      // message and a sectioned message with identical content are the same
+      // prompt and must not create a representation-only change event.
+      ? sha1Hex(flattenedPrompt)
+      : null,
+    promptSections: normalized,
+  };
 }
 
 function configSnapshotsEqual(left, right) {
@@ -710,7 +782,7 @@ export function createInitialConfigState(inheritedEventCount, header) {
     inherited: inherited !== null && inherited >= 0 ? Math.trunc(inherited) : 0,
     agentPreset: nonEmptyString(header?.agentPreset),
     active: null,
-    pendingPrompt: null,
+    promptSections: [],
     lastStepStart: null,
     snapshots: [],
   };
@@ -732,8 +804,8 @@ export function applyConfigEvent(state, event) {
     return time === null ? state : { ...state, lastStepStart: time };
   }
   if (event.type === 'system/message') {
-    const text = systemMessageText(event.data?.message);
-    return text === '' ? state : { ...state, pendingPrompt: { text } };
+    const promptSections = updatePromptSections(state.promptSections, event.data?.message);
+    return promptSections === null ? state : { ...state, promptSections };
   }
   if (event.type !== 'request/header') return state;
 
@@ -750,11 +822,7 @@ export function applyConfigEvent(state, event) {
     toolNames: previous?.toolNames ?? [],
     toolsHash: previous?.toolsHash ?? null,
   };
-  const prompt = state.pendingPrompt?.text !== undefined
-    ? promptFingerprint(state.pendingPrompt.text, model)
-    : (previous === null
-      ? { promptChars: 0, promptHash: null }
-      : { promptChars: previous.promptChars, promptHash: previous.promptHash });
+  const prompt = promptFingerprint(state.promptSections, model);
 
   const snapshot = {
     seq: Number.isFinite(event.seq) ? event.seq : null,
@@ -770,18 +838,18 @@ export function applyConfigEvent(state, event) {
     toolsHash: tools.toolsHash,
     promptChars: prompt.promptChars,
     promptHash: prompt.promptHash,
+    promptSections: prompt.promptSections,
     agentPreset: state.agentPreset,
   };
 
   if (isInherited) {
-    return { ...state, active: snapshot, pendingPrompt: null };
+    return { ...state, active: snapshot };
   }
 
   const shouldRecord = state.snapshots.length === 0 || !configSnapshotsEqual(previous ?? snapshot, snapshot);
   return {
     ...state,
     active: snapshot,
-    pendingPrompt: null,
     snapshots: shouldRecord ? [...state.snapshots, snapshot] : state.snapshots,
   };
 }
@@ -790,7 +858,12 @@ function validateConfigState(value) {
   if (!isObject(value) || value.v !== CONFIG_STATE_VERSION) {
     throw new TypeError('dsh-model-performance: unsupported perfConfig state version');
   }
-  if (!Number.isSafeInteger(value.inherited) || value.inherited < 0 || !Array.isArray(value.snapshots)) {
+  if (
+    !Number.isSafeInteger(value.inherited)
+    || value.inherited < 0
+    || !Array.isArray(value.snapshots)
+    || !Array.isArray(value.promptSections)
+  ) {
     throw new TypeError('dsh-model-performance: malformed perfConfig state');
   }
   return value;
@@ -858,6 +931,143 @@ function diffConfigSnapshots(previous, next) {
     });
   }
   return diffs;
+}
+
+const PROMPT_DIFF_LINE_LIMIT = 20;
+const PROMPT_DIFF_LINE_CHARS = 600;
+const PROMPT_DIFF_DP_LIMIT = 250000;
+
+function clipPromptDiffLine(line) {
+  const text = String(line ?? '');
+  return text.length > PROMPT_DIFF_LINE_CHARS
+    ? `${text.slice(0, PROMPT_DIFF_LINE_CHARS - 1)}…`
+    : text;
+}
+
+/**
+ * Line-level diff of one prompt section. Common lines are trimmed from both
+ * ends first; typical prompts (hundreds of lines) get an exact LCS diff. A
+ * pathological pair falls back to a set-difference so building a change card
+ * can never become quadratic in huge prompt bodies.
+ */
+function diffPromptLines(beforeText, afterText) {
+  const before = String(beforeText ?? '').split(/\r?\n/);
+  const after = String(afterText ?? '').split(/\r?\n/);
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let endBefore = before.length - 1;
+  let endAfter = after.length - 1;
+  while (endBefore >= start && endAfter >= start && before[endBefore] === after[endAfter]) {
+    endBefore -= 1;
+    endAfter -= 1;
+  }
+  const left = before.slice(start, endBefore + 1);
+  const right = after.slice(start, endAfter + 1);
+  let removed = [];
+  let added = [];
+
+  if (left.length === 0) {
+    added = right;
+  } else if (right.length === 0) {
+    removed = left;
+  } else if (left.length * right.length <= PROMPT_DIFF_DP_LIMIT) {
+    const rows = Array.from({ length: left.length + 1 }, () => new Uint32Array(right.length + 1));
+    for (let i = left.length - 1; i >= 0; i -= 1) {
+      for (let j = right.length - 1; j >= 0; j -= 1) {
+        rows[i][j] = left[i] === right[j]
+          ? rows[i + 1][j + 1] + 1
+          : Math.max(rows[i + 1][j], rows[i][j + 1]);
+      }
+    }
+    let i = 0;
+    let j = 0;
+    while (i < left.length && j < right.length) {
+      if (left[i] === right[j]) {
+        i += 1;
+        j += 1;
+      } else if (rows[i + 1][j] >= rows[i][j + 1]) {
+        removed.push(left[i]);
+        i += 1;
+      } else {
+        added.push(right[j]);
+        j += 1;
+      }
+    }
+    while (i < left.length) {
+      removed.push(left[i]);
+      i += 1;
+    }
+    while (j < right.length) {
+      added.push(right[j]);
+      j += 1;
+    }
+  } else {
+    const beforeSet = new Set(left);
+    const afterSet = new Set(right);
+    removed = left.filter((line) => !afterSet.has(line));
+    added = right.filter((line) => !beforeSet.has(line));
+  }
+
+  return {
+    addedCount: added.length,
+    removedCount: removed.length,
+    addedLines: added.slice(0, PROMPT_DIFF_LINE_LIMIT).map(clipPromptDiffLine),
+    removedLines: removed.slice(0, PROMPT_DIFF_LINE_LIMIT).map(clipPromptDiffLine),
+    truncated: added.length > PROMPT_DIFF_LINE_LIMIT || removed.length > PROMPT_DIFF_LINE_LIMIT,
+  };
+}
+
+function diffPromptSections(previous, next) {
+  const before = Array.isArray(previous?.promptSections) ? previous.promptSections : [];
+  const after = Array.isArray(next?.promptSections) ? next.promptSections : [];
+  if (
+    before.some((section) => section.name === '__system__')
+    || after.some((section) => section.name === '__system__')
+  ) {
+    const beforeText = before.map((section) => section.text ?? '').join('\n');
+    const afterText = after.map((section) => section.text ?? '').join('\n');
+    if (beforeText === afterText) return [];
+    return [{
+      name: '__system__',
+      change: 'changed',
+      beforeChars: beforeText.length,
+      afterChars: afterText.length,
+      ...diffPromptLines(beforeText, afterText),
+    }];
+  }
+  const beforeByName = new Map(before.map((section) => [section.name, section]));
+  const afterByName = new Map(after.map((section) => [section.name, section]));
+  const orderedNames = [
+    ...after.map((section) => section.name),
+    ...before.map((section) => section.name).filter((name) => !afterByName.has(name)),
+  ];
+  const sections = [];
+  for (const name of [...new Set(orderedNames)]) {
+    const from = beforeByName.get(name);
+    const to = afterByName.get(name);
+    if (from === undefined && to === undefined) continue;
+    const fromText = from?.text ?? '';
+    const toText = to?.text ?? '';
+    if (from !== undefined && to !== undefined && fromText === toText) continue;
+    const lines = diffPromptLines(fromText, toText);
+    sections.push({
+      name,
+      change: from === undefined ? 'added' : to === undefined ? 'removed' : 'changed',
+      beforeChars: fromText.length,
+      afterChars: toText.length,
+      ...lines,
+    });
+  }
+  return sections;
+}
+
+function promptChangeDiff(previous, next) {
+  return {
+    kind: 'prompt',
+    from: previous.promptChars,
+    to: next.promptChars,
+    sections: diffPromptSections(previous, next),
+  };
 }
 
 function makeConfigChange(previous, next, diffs, scope) {
@@ -1028,11 +1238,12 @@ function buildConfigChanges(entries, window, options = {}) {
       && snapshot.promptHash !== null
       && prior.promptHash !== snapshot.promptHash
     ) {
-      projectChanges.push(makeConfigChange(prior, snapshot, [{
-        kind: 'prompt',
-        from: prior.promptChars,
-        to: snapshot.promptChars,
-      }], 'project'));
+      projectChanges.push(makeConfigChange(
+        prior,
+        snapshot,
+        [promptChangeDiff(prior, snapshot)],
+        'project',
+      ));
     }
     lastByProject.set(key, snapshot);
   }
@@ -1410,14 +1621,16 @@ function createModelTracker() {
   return new Map();
 }
 
-function recordStepModel(tracker, step, sessionId) {
-  const key = step.modelKey;
+function recordStepModel(tracker, step, sessionId, keyOverride = null) {
+  const key = keyOverride ?? step.modelKey;
   let bucket = tracker.get(key);
   if (!bucket) {
     bucket = {
       key,
+      modelKey: step.modelKey,
       model: step.model ?? null,
       provider: step.provider ?? null,
+      reasoningEffort: keyOverride === null ? null : (step.reasoningEffort ?? null),
       sessionIds: new Set(),
       acc: createAccumulator(),
     };
@@ -1440,8 +1653,10 @@ function mergeModelTrackers(target, source) {
     if (!dst) {
       dst = {
         key,
+        modelKey: src.modelKey ?? src.key,
         model: src.model,
         provider: src.provider,
+        reasoningEffort: src.reasoningEffort ?? null,
         sessionIds: new Set(),
         acc: createAccumulator(),
       };
@@ -1457,14 +1672,26 @@ function finalizeModelList(tracker, totalRequests, totalTokens) {
   for (const bucket of tracker.values()) {
     const final = finalizeAccumulator(bucket.acc);
     const ttftQuantiles = percentiles(bucket.acc.ttftValues);
+    const attempts = final.requests + final.unfinishedSteps + final.interruptedSteps;
     list.push({
       key: bucket.key,
+      modelKey: bucket.modelKey ?? bucket.key,
       model: bucket.model,
       provider: bucket.provider,
+      reasoningEffort: bucket.reasoningEffort ?? null,
       sessions: bucket.sessionIds.size,
       requests: final.requests,
+      attempts,
+      completionRate: attempts > 0 ? final.requests / attempts : null,
+      unfinishedSteps: final.unfinishedSteps,
+      interruptedSteps: final.interruptedSteps,
       requestShare: totalRequests > 0 ? final.requests / totalRequests : null,
       usageRequests: final.usageRequests,
+      usageCoverage: final.requests > 0 ? final.usageRequests / final.requests : null,
+      ttftSamples: bucket.acc.ttftValues.length,
+      ttftCoverage: final.requests > 0 ? bucket.acc.ttftValues.length / final.requests : null,
+      tpotSamples: bucket.acc.tpotValues.length,
+      tpotCoverage: final.requests > 0 ? bucket.acc.tpotValues.length / final.requests : null,
       totalTokens: final.totalTokens,
       tokenShare: totalTokens > 0 ? final.totalTokens / totalTokens : null,
       promptTokens: final.promptTokens,
@@ -1507,6 +1734,7 @@ function analyzeEntry(entry, window, filterModelKey = null) {
   const acc = createAccumulator();
   const modelTracker = createModelTracker();
   const allWindowModelTracker = createModelTracker();
+  const allWindowModelEffortTracker = createModelTracker();
   const slowCandidates = [];
   const hasFilter = typeof filterModelKey === 'string' && filterModelKey !== '';
   let hasActivity = false;
@@ -1527,6 +1755,12 @@ function analyzeEntry(entry, window, filterModelKey = null) {
       const metrics = view.steps[index];
       inWindowStepPairs.push({ raw: step, metrics });
       recordStepModel(allWindowModelTracker, metrics, entry.sessionId);
+      recordStepModel(
+        allWindowModelEffortTracker,
+        metrics,
+        entry.sessionId,
+        `${metrics.modelKey}\u0000${metrics.reasoningEffort ?? ''}`,
+      );
       if (metrics.completed) {
         allWindowRequests += 1;
         if (metrics.promptTokens !== null) {
@@ -1646,6 +1880,7 @@ function analyzeEntry(entry, window, filterModelKey = null) {
     primaryModelKey: primary?.key ?? null,
     modelSwitchCount,
     allWindowModelTracker,
+    allWindowModelEffortTracker,
     allWindowRequests,
     allWindowTokens,
     hasActivity,
@@ -2106,12 +2341,14 @@ export function buildOverview(entries, window, meta = {}) {
 
   const analyses = [];
   const globalModelTracker = createModelTracker();
+  const globalModelEffortTracker = createModelTracker();
   let unfilteredRequests = 0;
   let unfilteredTokens = 0;
 
   for (const entry of entries) {
     const analysis = analyzeEntry(entry, window, filterModelKey);
     mergeModelTrackers(globalModelTracker, analysis.allWindowModelTracker);
+    mergeModelTrackers(globalModelEffortTracker, analysis.allWindowModelEffortTracker);
     unfilteredRequests += analysis.allWindowRequests;
     unfilteredTokens += analysis.allWindowTokens;
     if (analysis.hasActivity) analyses.push(analysis);
@@ -2121,6 +2358,7 @@ export function buildOverview(entries, window, meta = {}) {
   for (const analysis of analyses) mergeAccumulator(acc, analysis.acc);
   const final = finalizeAccumulator(acc);
   const models = finalizeModelList(globalModelTracker, unfilteredRequests, unfilteredTokens);
+  const modelEfforts = finalizeModelList(globalModelEffortTracker, unfilteredRequests, unfilteredTokens);
   const projects = buildProjects(analyses);
   const slowRequests = buildSlowRequests(analyses);
   const promptBuckets = buildPromptBuckets(analyses);
@@ -2164,6 +2402,22 @@ export function buildOverview(entries, window, meta = {}) {
   sessions.sort((left, right) => (right.lastActivityAt ?? -Infinity) - (left.lastActivityAt ?? -Infinity));
   const completedRequests = final.requests;
   const tpotCovered = acc.tpotValues.length;
+  const attempts = final.requests + final.unfinishedSteps + final.interruptedSteps;
+  const endedTurns = final.completedTurns + final.otherEndedTurns;
+  const reliability = {
+    attempts,
+    completedRequests: final.requests,
+    completionRate: attempts > 0 ? final.requests / attempts : null,
+    retries: final.retries,
+    retryRate: attempts > 0 ? final.retries / attempts : null,
+    unfinishedSteps: final.unfinishedSteps,
+    interruptedSteps: final.interruptedSteps,
+    turnsStarted: final.turnsStarted,
+    completedTurns: final.completedTurns,
+    otherEndedTurns: final.otherEndedTurns,
+    runningTurns: final.runningTurns,
+    turnCompletionRate: endedTurns > 0 ? final.completedTurns / endedTurns : null,
+  };
   const trend = buildTrend(entries, window, { modelKey: filterModelKey, tzOffsetMinutes });
   const comparison = buildComparison(entries, meta.compareWindow, filterModelKey, final);
 
@@ -2189,6 +2443,8 @@ export function buildOverview(entries, window, meta = {}) {
     },
     composition: compositionOf(final),
     models,
+    modelEfforts,
+    reliability,
     projects,
     slowRequests,
     promptBuckets,

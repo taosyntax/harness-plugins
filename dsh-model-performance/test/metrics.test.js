@@ -662,11 +662,11 @@ test('period-over-period comparison calculates deltas and respects modelKey filt
   assert.equal(flatBaseline.comparison.deltas.totalTokens.pct, 0);
 });
 
-function oneStepState(base, { ttftMs, decodeMs, provider, model, inputTokens = 100, outputTokens = 20, cacheReadTokens = 0 }) {
+function oneStepState(base, { ttftMs, decodeMs, provider, model, inputTokens = 100, outputTokens = 20, cacheReadTokens = 0, reasoningEffort }) {
   return fold([
     event(0, 'request/header', base - 1, {
       reason: 'initial',
-      header: { config: { provider, model } },
+      header: { config: { provider, model, ...(reasoningEffort === undefined ? {} : { reasoningEffort }) } },
     }),
     event(1, 'turn/start', base, { turn: 1 }),
     event(2, 'step/start', base, { turn: 1, step: 1 }),
@@ -942,4 +942,186 @@ test('config projection ignores inherited snapshots', () => {
     header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
   }));
   assert.equal(state.snapshots.length, 1);
+});
+
+// ---- 0.6 coverage, reliability, reasoning effort, section-aware prompts ----
+
+test('model metrics expose usage/TTFT coverage and attempt reliability', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1' }));
+  const overview = buildOverview([s1], ALL);
+  const model = overview.models[0];
+  assert.equal(model.usageCoverage, 1);
+  assert.equal(model.ttftSamples, 1);
+  assert.equal(model.ttftCoverage, 1);
+  assert.equal(model.attempts, 1);
+  assert.equal(model.completionRate, 1);
+  assert.equal(model.unfinishedSteps, 0);
+  assert.equal(model.interruptedSteps, 0);
+  assert.equal(overview.reliability.attempts, 1);
+  assert.equal(overview.reliability.completionRate, 1);
+  assert.equal(overview.reliability.turnCompletionRate, 1);
+});
+
+test('model reliability counts unfinished steps and turn outcomes', () => {
+  const state = fold([
+    event(0, 'request/header', 900, { header: { config: { provider: 'p1', model: 'm1' }, tools: [] } }),
+    event(1, 'turn/start', 1000, { turn: 1 }),
+    event(2, 'step/start', 1000, { turn: 1, step: 1 }),
+    event(3, 'assistant/message', 1500, { turn: 1, step: 1, stream: [], usage: { inputTokens: 100, outputTokens: 20 } }),
+    event(4, 'step/end', 1510, { turn: 1, step: 1 }),
+    event(5, 'step/start', 1600, { turn: 1, step: 2 }),
+    event(6, 'step/end', 1700, { turn: 1, step: 2 }),
+    event(7, 'turn/end', 1800, { turn: 1, reason: { kind: 'aborted' } }),
+  ]);
+  const overview = buildOverview([entry(state)], ALL);
+  const model = overview.models[0];
+  assert.equal(model.requests, 1);
+  assert.equal(model.attempts, 2);
+  assert.equal(model.completionRate, 0.5);
+  assert.equal(model.unfinishedSteps, 1);
+  assert.equal(model.interruptedSteps, 0);
+  assert.equal(overview.reliability.attempts, 2);
+  assert.equal(overview.reliability.completionRate, 0.5);
+  assert.equal(overview.reliability.unfinishedSteps, 1);
+  assert.equal(overview.reliability.turnsStarted, 1);
+  assert.equal(overview.reliability.completedTurns, 0);
+  assert.equal(overview.reliability.otherEndedTurns, 1);
+  assert.equal(overview.reliability.turnCompletionRate, 0);
+});
+
+test('model metrics can be split by reasoning effort', () => {
+  const s1 = entry(oneStepState(1000, { ttftMs: 100, decodeMs: 900, provider: 'p1', model: 'm1', reasoningEffort: 'high' }), { sessionId: 's1' });
+  const s2 = entry(oneStepState(2000, { ttftMs: 500, decodeMs: 900, provider: 'p1', model: 'm1' }), { sessionId: 's2' });
+  const overview = buildOverview([s1, s2], ALL);
+  assert.equal(overview.models.length, 1);
+  assert.equal(overview.modelEfforts.length, 2);
+  const high = overview.modelEfforts.find((item) => item.reasoningEffort === 'high');
+  const none = overview.modelEfforts.find((item) => item.reasoningEffort === null);
+  assert.ok(high);
+  assert.ok(none);
+  assert.equal(high.modelKey, 'p1::m1');
+  assert.equal(high.requests, 1);
+  assert.equal(high.avgTtftMs, 100);
+  assert.equal(none.avgTtftMs, 500);
+});
+
+test('system prompt sections rebuild incrementally and ignore a model-name-only replacement', () => {
+  const sections = [
+    { name: 'harness:identity', order: -1000, state: 'active', contentIndex: 0 },
+    { name: 'deployment:persona-prefix', order: 0, state: 'active', contentIndex: 1 },
+    { name: 'project:rules', order: 10, state: 'active', contentIndex: 2 },
+  ];
+  let state = configProjection.init({ agentPreset: 'standard' }, 0);
+  state = configProjection.apply(state, event(0, 'system/message', 10, {
+    message: {
+      content: [
+        { type: 'text', text: 'Identity text.' },
+        { type: 'text', text: 'You are a coding agent powered by the gemini model.' },
+        { type: 'text', text: 'Rules one.' },
+      ],
+      source: { kind: 'system-prompt', sections },
+    },
+  }));
+  state = configProjection.apply(state, event(1, 'step/start', 20, { turn: 1, step: 1 }));
+  state = configProjection.apply(state, event(2, 'request/header', 30, {
+    header: { config: { provider: 'p1', model: 'gemini' }, tools: [] },
+  }));
+  state = configProjection.apply(state, event(3, 'system/message', 40, {
+    message: {
+      content: [
+        { type: 'text', text: 'The following replaces the earlier instructions from deployment:persona-prefix.' },
+        { type: 'text', text: 'You are a coding agent powered by the claude model.' },
+      ],
+      source: {
+        kind: 'system-prompt',
+        sections: [{ name: 'deployment:persona-prefix', order: 0, state: 'active', contentIndex: 1, noticeIndex: [0] }],
+      },
+    },
+  }));
+  state = configProjection.apply(state, event(4, 'step/start', 50, { turn: 1, step: 2 }));
+  state = configProjection.apply(state, event(5, 'request/header', 60, {
+    header: { config: { provider: 'p1', model: 'claude' }, tools: [] },
+  }));
+  assert.equal(state.snapshots.length, 2);
+  assert.equal(state.snapshots[0].promptChars, state.snapshots[1].promptChars);
+  assert.equal(state.snapshots[0].promptHash, state.snapshots[1].promptHash);
+  assert.equal(state.snapshots[1].promptSections.length, 3);
+  assert.match(state.promptSections.find((s) => s.name === 'deployment:persona-prefix').text, /claude/);
+});
+
+test('prompt section diffs name the changed section and show added lines', () => {
+  let state = configProjection.init({ agentPreset: 'standard' }, 0);
+  state = configProjection.apply(state, event(0, 'system/message', 10, {
+    message: {
+      content: [
+        { type: 'text', text: 'Identity text.' },
+        { type: 'text', text: 'Rules one.' },
+      ],
+      source: {
+        kind: 'system-prompt',
+        sections: [
+          { name: 'harness:identity', order: -1000, state: 'active', contentIndex: 0 },
+          { name: 'project:rules', order: 10, state: 'active', contentIndex: 1 },
+        ],
+      },
+    },
+  }));
+  state = configProjection.apply(state, event(1, 'step/start', 20, { turn: 1, step: 1 }));
+  state = configProjection.apply(state, event(2, 'request/header', 30, {
+    header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
+  }));
+  state = configProjection.apply(state, event(3, 'system/message', 40, {
+    message: {
+      content: [
+        { type: 'text', text: 'The following replaces the earlier instructions from project:rules.' },
+        { type: 'text', text: 'Rules one.\nRules two.' },
+      ],
+      source: {
+        kind: 'system-prompt',
+        sections: [{ name: 'project:rules', order: 10, state: 'active', contentIndex: 1, noticeIndex: [0] }],
+      },
+    },
+  }));
+  state = configProjection.apply(state, event(4, 'step/start', 50, { turn: 1, step: 2 }));
+  state = configProjection.apply(state, event(5, 'request/header', 60, {
+    header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
+  }));
+  const overview = buildOverview([entry(createInitialState(0), { configState: state })], { from: 0, to: 1000 }, { nowMs: 1000 });
+  assert.equal(overview.configChanges.length, 1);
+  const diff = overview.configChanges[0].diffs[0];
+  assert.equal(diff.kind, 'prompt');
+  assert.ok(Array.isArray(diff.sections));
+  const changed = diff.sections.find((section) => section.name === 'project:rules');
+  assert.ok(changed);
+  assert.equal(changed.change, 'changed');
+  assert.ok(changed.addedLines.some((line) => line.includes('Rules two.')));
+});
+
+test('legacy full prompt and sectioned prompt with the same flattening share a fingerprint', () => {
+  function foldPrompt(systemEvent) {
+    let state = configProjection.init({ agentPreset: 'standard' }, 0);
+    state = configProjection.apply(state, systemEvent);
+    state = configProjection.apply(state, event(1, 'step/start', 20, { turn: 1, step: 1 }));
+    state = configProjection.apply(state, event(2, 'request/header', 30, {
+      header: { config: { provider: 'p1', model: 'm1' }, tools: [] },
+    }));
+    return state;
+  }
+  const legacy = foldPrompt(event(0, 'system/message', 10, {
+    message: { content: [{ type: 'text', text: 'Line one.\nLine two.' }] },
+  }));
+  const sectioned = foldPrompt(event(0, 'system/message', 10, {
+    message: {
+      content: [{ type: 'text', text: 'Line one.' }, { type: 'text', text: 'Line two.' }],
+      source: {
+        kind: 'system-prompt',
+        sections: [
+          { name: 'a', order: 0, state: 'active', contentIndex: 0 },
+          { name: 'b', order: 1, state: 'active', contentIndex: 1 },
+        ],
+      },
+    },
+  }));
+  assert.equal(legacy.snapshots[0].promptHash, sectioned.snapshots[0].promptHash);
+  assert.equal(legacy.snapshots[0].promptChars, sectioned.snapshots[0].promptChars);
 });
