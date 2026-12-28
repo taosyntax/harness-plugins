@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 — 2026-12-28
+
+- Add per-model **data coverage**: usage coverage, TTFT coverage, TTFT/TPOT sample counts, and low-coverage highlighting in the model table.
+- Add the **Reliability** tab: step completion, retry rate, unfinished/interrupted steps, turn completion, and a per-model reliability table.
+- Add **model × reasoning effort** grouping in the model comparison.
+- Fix **Config changes** for section-based system prompts: rebuild the prompt from `system/message.source.sections`, avoid false whole-prompt changes caused by a single-section replacement (including model-name-only changes), and show section-level added/removed line diffs.
+
 ## 0.5.1 — 2026-12-22
 
 - Fix the “View slowest requests” insight link: it now switches to the Slowest requests tab and scrolls the analysis card into view.
