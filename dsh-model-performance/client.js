@@ -741,6 +741,7 @@ window.__ModuleLoader__.load({
       .dsh-perf-tone--brand { color: var(--perf-accent); }
       .dsh-perf-tone--sky { color: #0EA5E9; }
       .dsh-perf-tone--neutral { color: var(--dsw-alias-label-primary); }
+      .dsh-perf-tone--bad { color: var(--dsw-alias-state-error-primary, #EF4444); }
       .dsh-perf-stat-bar {
         display: flex;
         height: 6px;
