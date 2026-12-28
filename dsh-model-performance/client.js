@@ -145,6 +145,15 @@ window.__ModuleLoader__.load({
       'models.action.selected': ['Selected', '已选'],
       'models.inOut': ['{in} in · {out} out', '入 {in} · 出 {out}'],
       'models.empty': ['No model metrics recorded.', '暂无模型统计数据。'],
+      'models.col.coverage': ['Coverage', '数据覆盖'],
+      'models.coverage.usage': ['Usage {value}', '用量 {value}'],
+      'models.coverage.ttft': ['TTFT {value}', 'TTFT {value}'],
+      'models.coverage.tip': ['Usage reported {usage} / {total}; TTFT known {ttft} / {total}', '用量上报 {usage} / {total}；有首字时间 {ttft} / {total}'],
+      'models.effortTag': ['Effort: {effort}', '推理等级：{effort}'],
+      'models.effortDefault': ['default', '默认'],
+      'models.group.label': ['Group model rows', '模型分组方式'],
+      'models.group.model': ['By model', '按模型'],
+      'models.group.effort': ['By reasoning effort', '按推理等级'],
       'tabs.requests': ['Slowest requests ({count})', '最慢请求 ({count})'],
       'tabs.projects': ['Projects ({count})', '项目统计 ({count})'],
       'insights.title': ['Key takeaways', '要点'],
@@ -178,6 +187,7 @@ window.__ModuleLoader__.load({
       'projects.col.e2e': ['Avg E2E', '平均 E2E'],
       'tabs.promptBuckets': ['Prompt size', '输入大小'],
       'tabs.changes': ['Config changes ({count})', '配置变更 ({count})'],
+      'tabs.quality': ['Reliability', '可靠性'],
       'promptBucket.empty': ['No prompt-token data in this range.', '当前范围内没有输入 Token 数据。'],
       'promptBucket.note': ['Completed requests with reported prompt tokens only; buckets use promptTokens (uncached input + cache read + cache write).', '仅统计有输入 Token 上报的已完成请求；分桶按 promptTokens（未缓存输入 + 缓存读取 + 缓存写入）。'],
       'promptBucket.lt32k': ['< 32K', '< 32K'],
@@ -225,6 +235,32 @@ window.__ModuleLoader__.load({
       'changes.noImpact': ['Not enough activity around this change for a before/after comparison.', '这条变更前后活动太少，无法做前后对照。'],
       'changes.openSession': ['Open session', '查看会话'],
       'changes.impactTitle': ['Before → after', '变更前 → 变更后'],
+      'changes.prompt.sections': ['Prompt sections', '提示词段落'],
+      'changes.prompt.fallbackName': ['System prompt', '系统提示词'],
+      'changes.prompt.change.added': ['Added', '新增'],
+      'changes.prompt.change.removed': ['Removed', '删除'],
+      'changes.prompt.change.changed': ['Changed', '修改'],
+      'changes.prompt.lineCounts': ['+{added} / -{removed} lines', '+{added} / -{removed} 行'],
+      'changes.prompt.normalized': ['Model name is normalised to <model>.', '模型名已归一化为 <model>。'],
+      'changes.prompt.more': ['Showing the first 20 changed lines.', '仅显示前 20 行差异。'],
+      'quality.title': ['Request reliability', '请求可靠性'],
+      'quality.hint': ['Step completion and retry signals from local Session events; a completed step does not prove answer correctness.', '来自本地 Session 事件的 step 完成与重试信号；step 完成不代表回答正确。'],
+      'quality.empty': ['No reliability data in this range.', '当前范围内没有可靠性数据。'],
+      'quality.completion': ['Step completion', '请求完成率'],
+      'quality.completion.sub': ['{completed} / {attempts} steps', '{completed} / {attempts} 个 step'],
+      'quality.retries': ['Retries', '重试次数'],
+      'quality.retries.sub': ['{rate} of attempts', '占全部 step 的 {rate}'],
+      'quality.incomplete': ['Unfinished', '未完成'],
+      'quality.incomplete.sub': ['{unfinished} unfinished · {interrupted} interrupted', '未完成 {unfinished} · 中断 {interrupted}'],
+      'quality.turns': ['Turn completion', 'Turn 完成率'],
+      'quality.turns.sub': ['{completed} / {ended} ended turns · {running} running', '{completed} / {ended} 已结束轮次 · {running} 进行中'],
+      'quality.col.model': ['Model / Provider', '模型 / 提供商'],
+      'quality.col.attempts': ['Steps', 'Step 数'],
+      'quality.col.completion': ['Completion', '完成率'],
+      'quality.col.retries': ['Retries', '重试'],
+      'quality.col.unfinished': ['Unfinished', '未完成'],
+      'quality.col.interrupted': ['Interrupted', '中断'],
+      'quality.col.sessions': ['Sessions', '会话'],
       'perf.title': ['Inference performance and latency', '推理性能与延迟'],
       'perf.ttft': ['TTFT', 'TTFT'],
       'perf.tpot': ['TPOT', 'TPOT'],
@@ -1156,6 +1192,95 @@ window.__ModuleLoader__.load({
       @media (max-width: 900px) {
         .dsh-perf-change-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       }
+      .dsh-perf-model-controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      .dsh-perf-prompt-diff-section {
+        margin: 6px 0 8px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .dsh-perf-prompt-diff-head {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 7px 10px;
+        background: var(--dsw-alias-bg-layer-2);
+      }
+      .dsh-perf-prompt-diff-name {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .dsh-perf-prompt-diff-counts {
+        margin-left: auto;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+      }
+      .dsh-perf-prompt-diff-lines {
+        max-height: 280px;
+        overflow: auto;
+        padding: 6px 8px;
+      }
+      .dsh-perf-prompt-diff-line {
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11.5px;
+        line-height: 1.45;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .dsh-perf-prompt-diff-line--added {
+        background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #16A34A) 11%, transparent);
+      }
+      .dsh-perf-prompt-diff-line--removed {
+        background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #EF4444) 11%, transparent);
+      }
+      .dsh-perf-quality-body { padding: 12px 16px 14px; }
+      .dsh-perf-quality-hint {
+        margin-bottom: 10px;
+        color: var(--dsw-alias-label-secondary);
+        font-size: 12px;
+      }
+      .dsh-perf-quality-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+      .dsh-perf-quality-card {
+        padding: 10px 12px;
+        border: 1px solid var(--dsw-alias-border-l1);
+        border-radius: 8px;
+        background: var(--dsw-alias-bg-layer-1);
+      }
+      .dsh-perf-quality-label {
+        color: var(--dsw-alias-label-secondary);
+        font-size: 11px;
+      }
+      .dsh-perf-quality-value {
+        margin: 2px 0;
+        font-size: 22px;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+      }
+      .dsh-perf-quality-sub {
+        color: var(--dsw-alias-label-secondary);
+        font-size: 11.5px;
+        overflow-wrap: anywhere;
+      }
+      .dsh-perf-quality-table { min-width: 760px; }
+      @media (max-width: 900px) {
+        .dsh-perf-quality-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
 
       /* Tabbed Analysis Card (Latency + Models) */
       .dsh-perf-analysis-card { margin-bottom: 14px; overflow: hidden; scroll-margin-top: 12px; }
@@ -1451,7 +1576,7 @@ window.__ModuleLoader__.load({
       .dsh-perf-table-card .dsh-perf-table td:last-child,
       .dsh-perf-analysis-card .dsh-perf-model-table th:last-child,
       .dsh-perf-analysis-card .dsh-perf-model-table td:last-child { padding-right: 16px; }
-      .dsh-perf-model-table { min-width: 860px; }
+      .dsh-perf-model-table { min-width: 960px; }
       .dsh-perf-session-table { min-width: 980px; }
       .dsh-perf-turn-table { min-width: 1240px; }
 
@@ -2970,6 +3095,8 @@ window.__ModuleLoader__.load({
       compareLabel,
       sample,
       models,
+      modelEfforts,
+      reliability,
       slowRequests,
       projects,
       promptBuckets,
@@ -2983,6 +3110,7 @@ window.__ModuleLoader__.load({
     }) {
       const tipCtx = useContext(TooltipContext);
       const [modelSort, setModelSort] = useState('requests');
+      const [modelDimension, setModelDimension] = useState('model');
       const slowList = Array.isArray(slowRequests) ? slowRequests : [];
       const projectList = Array.isArray(projects) ? projects : [];
       const promptBucketList = Array.isArray(promptBuckets) ? promptBuckets : [];
@@ -3003,8 +3131,27 @@ window.__ModuleLoader__.load({
         });
       }, [models, modelSort]);
 
+      const sortedEfforts = useMemo(() => {
+        const items = Array.isArray(modelEfforts) ? [...modelEfforts] : [];
+        return items.sort((left, right) => {
+          if (modelSort === 'tokens') return (right.totalTokens ?? 0) - (left.totalTokens ?? 0);
+          if (modelSort === 'ttft') return (left.avgTtftMs ?? Infinity) - (right.avgTtftMs ?? Infinity);
+          if (modelSort === 'speed') return (right.avgSpeedTps ?? -1) - (left.avgSpeedTps ?? -1);
+          if (modelSort === 'cache') return (right.cacheHitRate ?? -1) - (left.cacheHitRate ?? -1);
+          return (right.requests ?? 0) - (left.requests ?? 0);
+        });
+      }, [modelEfforts, modelSort]);
+
+      const effortView = modelDimension === 'effort' && sortedEfforts.length > 0;
+      const shownModels = effortView ? sortedEfforts : sortedModels;
+      const shownModelKey = (item) => item.modelKey ?? item.key;
+      const shownModelLabel = (item) => {
+        const base = modelLabel(t, item.model);
+        if (!effortView) return base;
+        return `${base} · ${item.reasoningEffort ?? t('models.effortDefault')}`;
+      };
       const shareByTokens = modelSort === 'tokens';
-      const totalShareWeight = sortedModels.reduce(
+      const totalShareWeight = shownModels.reduce(
         (sum, item) => sum + (shareByTokens ? (item.totalTokens || 0) : (item.requests || 0)),
         0,
       );
@@ -3222,6 +3369,44 @@ window.__ModuleLoader__.load({
         h('span', { className: 'dsh-perf-change-difflabel' }, t(`changes.kind.${diff.kind}`)),
         h('span', { className: 'dsh-perf-change-diffval' }, describeConfigDiff(diff))));
 
+        const promptDiffNodes = change.diffs.flatMap((diff, diffIndex) => {
+          if (diff.kind !== 'prompt' || !Array.isArray(diff.sections)) return [];
+          return diff.sections.map((section, sectionIndex) => {
+            const lineNodes = [
+              ...(section.removedLines ?? []).map((line, index) => h('div', {
+                key: `r-${index}`,
+                className: 'dsh-perf-prompt-diff-line dsh-perf-prompt-diff-line--removed',
+              }, `- ${line}`)),
+              ...(section.addedLines ?? []).map((line, index) => h('div', {
+                key: `a-${index}`,
+                className: 'dsh-perf-prompt-diff-line dsh-perf-prompt-diff-line--added',
+              }, `+ ${line}`)),
+            ];
+            const sectionName = section.name === '__system__'
+              ? t('changes.prompt.fallbackName')
+              : section.name;
+            return h('div', {
+              key: `${diffIndex}-${sectionIndex}`,
+              className: 'dsh-perf-prompt-diff-section',
+            },
+            h('div', { className: 'dsh-perf-prompt-diff-head' },
+              h('span', { className: 'dsh-perf-badge' },
+                t(`changes.prompt.change.${section.change}`)),
+              h('span', { className: 'dsh-perf-prompt-diff-name' }, sectionName),
+              h('span', { className: 'dsh-perf-prompt-diff-counts' },
+                t('changes.prompt.lineCounts', {
+                  added: formatNumber(section.addedCount),
+                  removed: formatNumber(section.removedCount),
+                }))),
+            lineNodes.length > 0
+              ? h('div', { className: 'dsh-perf-prompt-diff-lines' }, lineNodes)
+              : null,
+            section.truncated
+              ? h('div', { className: 'dsh-perf-subval' }, t('changes.prompt.more'))
+              : null);
+          });
+        });
+
         const metricNodes = impact === null
           ? null
           : configChangeMetrics.map((spec) => h('div', {
@@ -3262,6 +3447,11 @@ window.__ModuleLoader__.load({
         head,
         h('div', { className: 'dsh-perf-change-detail' },
           h('div', { className: 'dsh-perf-change-diffs' }, diffNodes),
+          promptDiffNodes.length > 0
+            ? h('div', { className: 'dsh-perf-change-promptdiff' },
+              h('div', { className: 'dsh-perf-subval' }, t('changes.prompt.normalized')),
+              promptDiffNodes)
+            : null,
           impactNode,
           h('button', {
             type: 'button',
@@ -3275,6 +3465,75 @@ window.__ModuleLoader__.load({
         : h('div', { className: 'dsh-perf-changes-body' },
           h('div', { className: 'dsh-perf-changes-hint' }, t('changes.hint')),
           h('div', { className: 'dsh-perf-change-list' }, configChangeRows));
+
+      const qualitySummary = (label, value, sub) => h('div', { className: 'dsh-perf-quality-card' },
+        h('div', { className: 'dsh-perf-quality-label' }, label),
+        h('div', { className: 'dsh-perf-quality-value' }, value),
+        h('div', { className: 'dsh-perf-quality-sub' }, sub));
+
+      const qualityModels = Array.isArray(models) ? models : [];
+      const qualityTab = reliability === null || reliability === undefined
+        ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('quality.empty'))
+        : h('div', { className: 'dsh-perf-quality-body' },
+          h('div', { className: 'dsh-perf-quality-hint' }, t('quality.hint')),
+          h('div', { className: 'dsh-perf-quality-grid' },
+            qualitySummary(
+              t('quality.completion'),
+              formatPercent(reliability.completionRate),
+              t('quality.completion.sub', {
+                completed: formatNumber(reliability.completedRequests),
+                attempts: formatNumber(reliability.attempts),
+              }),
+            ),
+            qualitySummary(
+              t('quality.retries'),
+              formatNumber(reliability.retries),
+              t('quality.retries.sub', { rate: formatPercent(reliability.retryRate) }),
+            ),
+            qualitySummary(
+              t('quality.incomplete'),
+              formatNumber((reliability.unfinishedSteps ?? 0) + (reliability.interruptedSteps ?? 0)),
+              t('quality.incomplete.sub', {
+                unfinished: formatNumber(reliability.unfinishedSteps),
+                interrupted: formatNumber(reliability.interruptedSteps),
+              }),
+            ),
+            qualitySummary(
+              t('quality.turns'),
+              formatPercent(reliability.turnCompletionRate),
+              t('quality.turns.sub', {
+                completed: formatNumber(reliability.completedTurns),
+                ended: formatNumber((reliability.completedTurns ?? 0) + (reliability.otherEndedTurns ?? 0)),
+                running: formatNumber(reliability.runningTurns),
+              }),
+            )),
+          h('div', { className: 'dsh-perf-table-scroll' },
+            h('table', { className: 'dsh-perf-table dsh-perf-quality-table' },
+              h('thead', null,
+                h('tr', null,
+                  h('th', { scope: 'col' }, t('quality.col.model')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.attempts')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.completion')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.retries')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.unfinished')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.interrupted')),
+                  h('th', { scope: 'col', className: 'dsh-perf-num' }, t('quality.col.sessions')))),
+              h('tbody', null, qualityModels.map((item) => h('tr', { key: item.key },
+                h('td', null,
+                  h('div', { className: 'dsh-perf-model-name' }, modelLabel(t, item.model)),
+                  h('div', { className: 'dsh-perf-subval' }, item.provider || t('common.unknownProvider'))),
+                h('td', { className: 'dsh-perf-num' }, formatNumber(item.attempts)),
+                h('td', { className: 'dsh-perf-num' },
+                  h('div', null, formatPercent(item.completionRate)),
+                  h('div', { className: 'dsh-perf-subval' },
+                    t('quality.completion.sub', {
+                      completed: formatNumber(item.requests),
+                      attempts: formatNumber(item.attempts),
+                    }))),
+                h('td', { className: 'dsh-perf-num' }, formatNumber(item.retries)),
+                h('td', { className: 'dsh-perf-num' }, formatNumber(item.unfinishedSteps)),
+                h('td', { className: 'dsh-perf-num' }, formatNumber(item.interruptedSteps)),
+                h('td', { className: 'dsh-perf-num' }, formatNumber(item.sessions))))))));
 
       return h('section', { className: 'dsh-perf-card dsh-perf-analysis-card', ref: cardRef },
         h('div', { className: 'dsh-perf-card-head' },
@@ -3318,17 +3577,34 @@ window.__ModuleLoader__.load({
               type: 'button',
               role: 'tab',
               className: 'dsh-perf-tab',
+              'aria-selected': activeTab === 'quality',
+              onClick: () => onTabChange('quality'),
+            }, t('tabs.quality')),
+            h('button', {
+              type: 'button',
+              role: 'tab',
+              className: 'dsh-perf-tab',
               'aria-selected': activeTab === 'changes',
               onClick: () => onTabChange('changes'),
             }, t('tabs.changes', { count: formatNumber(configChangeList.length) }))),
           activeTab === 'models' && sortedModels.length > 0
-            ? h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.title') },
-              MODEL_SORTS.map((id) => h('button', {
-                key: id,
-                type: 'button',
-                'aria-pressed': modelSort === id,
-                onClick: () => setModelSort(id),
-              }, t(`models.sort.${id}`))))
+            ? h('div', { className: 'dsh-perf-model-controls' },
+              sortedEfforts.length > 0
+                ? h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.group.label') },
+                  [['model', 'models.group.model'], ['effort', 'models.group.effort']].map(([id, key]) => h('button', {
+                    key: id,
+                    type: 'button',
+                    'aria-pressed': modelDimension === id,
+                    onClick: () => setModelDimension(id),
+                  }, t(key))))
+                : null,
+              h('div', { className: 'dsh-perf-seg dsh-perf-seg--compact', role: 'group', 'aria-label': t('models.title') },
+                MODEL_SORTS.map((id) => h('button', {
+                  key: id,
+                  type: 'button',
+                  'aria-pressed': modelSort === id,
+                  onClick: () => setModelSort(id),
+                }, t(`models.sort.${id}`)))))
             : null),
         activeTab === 'latency'
           ? h(React.Fragment, null,
@@ -3426,7 +3702,9 @@ window.__ModuleLoader__.load({
                 ? promptBucketTab
                 : activeTab === 'changes'
                   ? configChangeTab
-                  : sortedModels.length === 0
+                  : activeTab === 'quality'
+                    ? qualityTab
+                    : sortedModels.length === 0
                 ? h('div', { className: 'dsh-perf-card-body dsh-perf-empty-cell' }, t('models.empty'))
                 : h(React.Fragment, null,
               totalShareWeight > 0
@@ -3434,12 +3712,12 @@ window.__ModuleLoader__.load({
                   h('div', { className: 'dsh-perf-share-head' },
                     h('span', null, shareByTokens ? t('models.share.tokens') : t('models.share.requests'))),
                   h('div', { className: 'dsh-perf-share-bar' },
-                    sortedModels.map((item) => {
+                    shownModels.map((item) => {
                       const weight = shareByTokens ? (item.totalTokens || 0) : (item.requests || 0);
                       if (weight <= 0) return null;
                       const pct = (weight / totalShareWeight) * 100;
-                      const color = colorForModel(item.key, colorMap);
-                      const selected = activeModelKey === item.key;
+                      const color = colorForModel(shownModelKey(item), colorMap);
+                      const selected = activeModelKey === shownModelKey(item);
                       return h('button', {
                         key: item.key,
                         type: 'button',
@@ -3449,24 +3727,24 @@ window.__ModuleLoader__.load({
                           backgroundColor: color,
                           opacity: activeModelKey !== null && !selected ? 0.32 : 1,
                         },
-                        'aria-label': `${modelLabel(t, item.model)} ${pct.toFixed(1)}%`,
-                        onClick: () => onToggleModel(item.key),
+                        'aria-label': `${shownModelLabel(item)} ${pct.toFixed(1)}%`,
+                        onClick: () => onToggleModel(shownModelKey(item)),
                         ...tipProps(tipCtx, modelShareTip(item)),
                       });
                     })),
                   h('div', { className: 'dsh-perf-share-chips' },
-                    sortedModels.slice(0, 6).map((item) => {
+                    shownModels.slice(0, 6).map((item) => {
                       const weight = shareByTokens ? (item.totalTokens || 0) : (item.requests || 0);
                       const pct = totalShareWeight > 0 ? (weight / totalShareWeight) * 100 : 0;
                       return h('button', {
                         key: item.key,
                         type: 'button',
-                        className: `dsh-perf-model-chip dsh-perf-model-chip--btn ${activeModelKey === item.key ? 'dsh-perf-model-chip--active' : ''}`,
-                        onClick: () => onToggleModel(item.key),
+                        className: `dsh-perf-model-chip dsh-perf-model-chip--btn ${activeModelKey === shownModelKey(item) ? 'dsh-perf-model-chip--active' : ''}`,
+                        onClick: () => onToggleModel(shownModelKey(item)),
                         ...tipProps(tipCtx, modelShareTip(item)),
                       },
-                      h('span', { className: 'dsh-perf-dot', style: { backgroundColor: colorForModel(item.key, colorMap) } }),
-                      h('span', { className: 'dsh-perf-model-name' }, modelLabel(t, item.model)),
+                      h('span', { className: 'dsh-perf-dot', style: { backgroundColor: colorForModel(shownModelKey(item), colorMap) } }),
+                      h('span', { className: 'dsh-perf-model-name' }, shownModelLabel(item)),
                       h('span', { className: 'dsh-perf-provider-tag' }, `${pct.toFixed(1)}%`));
                     })))
                 : null,
@@ -3478,14 +3756,15 @@ window.__ModuleLoader__.load({
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.requests')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.tokens')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.cache')),
+                      h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.coverage')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.ttft')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.tpot')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.speed')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.sessions')),
                       h('th', { scope: 'col', className: 'dsh-perf-num' }, t('models.col.action')))),
-                  h('tbody', null, sortedModels.map((item) => {
-                    const selected = activeModelKey === item.key;
-                    const color = colorForModel(item.key, colorMap);
+                  h('tbody', null, shownModels.map((item) => {
+                    const selected = activeModelKey === shownModelKey(item);
+                    const color = colorForModel(shownModelKey(item), colorMap);
                     const reqPct = item.requestShare !== null && item.requestShare !== undefined
                       ? `${(item.requestShare * 100).toFixed(1)}%`
                       : '—';
@@ -3500,15 +3779,19 @@ window.__ModuleLoader__.load({
                     return h('tr', {
                       key: item.key,
                       className: `dsh-perf-model-row ${selected ? 'dsh-perf-model-row--active' : ''}`,
-                      onClick: () => onToggleModel(item.key),
+                      onClick: () => onToggleModel(shownModelKey(item)),
                     },
                     h('td', null,
                       h('div', { className: 'dsh-perf-model-cell' },
                         h('span', { className: 'dsh-perf-dot', style: { backgroundColor: color } }),
                         h('div', { className: 'dsh-perf-model-stack' },
-                          h('div', { className: 'dsh-perf-model-name', title: modelLabel(t, item.model) }, modelLabel(t, item.model)),
+                          h('div', { className: 'dsh-perf-model-name', title: shownModelLabel(item) }, shownModelLabel(item)),
                           h('div', { className: 'dsh-perf-model-sub' },
-                            h('span', { className: 'dsh-perf-provider-tag' }, item.provider || t('common.unknownProvider')))))),
+                            h('span', { className: 'dsh-perf-provider-tag' }, item.provider || t('common.unknownProvider')),
+                            effortView
+                              ? h('span', { className: 'dsh-perf-badge' },
+                                t('models.effortTag', { effort: item.reasoningEffort ?? t('models.effortDefault') }))
+                              : null)))),
                     h('td', { className: 'dsh-perf-num' },
                       h('div', null, `${formatNumber(item.requests)} · ${reqPct}`),
                       h('div', { className: 'dsh-perf-mini-bar-wrap', ...tipProps(tipCtx, modelShareTip(item)) },
@@ -3540,6 +3823,15 @@ window.__ModuleLoader__.load({
                           })),
                         h('span', { className: `dsh-perf-tone--${cacheTone(item.cacheHitRate)}` },
                           formatPercent(item.cacheHitRate)))),
+                    h('td', { className: 'dsh-perf-num', ...tipProps(tipCtx, t('models.coverage.tip', {
+                      usage: formatNumber(item.usageRequests),
+                      ttft: formatNumber(item.ttftSamples),
+                      total: formatNumber(item.requests),
+                    })) },
+                      h('div', { className: item.usageCoverage !== null && item.usageCoverage !== undefined && item.usageCoverage < 0.8 ? 'dsh-perf-tone--bad' : '' },
+                        t('models.coverage.usage', { value: formatPercent(item.usageCoverage) })),
+                      h('div', { className: 'dsh-perf-subval' },
+                        t('models.coverage.ttft', { value: formatPercent(item.ttftCoverage) }))),
                     h('td', { className: 'dsh-perf-num' },
                       h('div', null, formatMs(item.avgTtftMs)),
                       h('div', { className: 'dsh-perf-subval' }, `P95 ${formatMs(item.p95TtftMs)}`)),
@@ -3553,7 +3845,7 @@ window.__ModuleLoader__.load({
                         'aria-pressed': selected,
                         onClick: (event) => {
                           event.stopPropagation();
-                          onToggleModel(item.key);
+                          onToggleModel(shownModelKey(item));
                         },
                       }, selected ? t('models.action.selected') : t('models.action.filter'))));
                   }))))));
@@ -4003,6 +4295,8 @@ window.__ModuleLoader__.load({
         compareLabel,
         sample,
         models,
+        modelEfforts: data.modelEfforts,
+        reliability: data.reliability,
         slowRequests: data.slowRequests,
         projects: data.projects,
         promptBuckets: data.promptBuckets,
