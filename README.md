@@ -6,7 +6,7 @@ Plugins and extensions for **DeepSeek Harness (DSH)** and AI agent harnesses.
 
 | Plugin | Version | Description | Docs |
 | --- | --- | --- | --- |
-| [`dsh-model-performance`](./dsh-model-performance) | `0.5.1` | Cross-session, per-model, and per-turn performance observability for DeepSeek Harness (TTFT, TPOT, throughput, cache hit rate, activity trends, latency percentiles, and period-over-period comparisons) | [README](./dsh-model-performance/README.md) |
+| [`dsh-model-performance`](./dsh-model-performance) | `0.6.0` | Cross-session, per-model, and per-turn performance observability for DeepSeek Harness (TTFT, TPOT, throughput, cache hit rate, activity trends, latency percentiles, and period-over-period comparisons) | [README](./dsh-model-performance/README.md) |
 | [`dsh-decision-guard`](./dsh-decision-guard) | `0.1.0` | Local-first project decision ledger for DeepSeek Harness: import decisions from Markdown, search them, and recall relevant decisions before model steps | [README](./dsh-decision-guard/README.md) |
 
 ## Install
