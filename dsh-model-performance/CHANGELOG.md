@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1 — 2026-12-29
+
+- Declare compatibility with DeepSeek Harness 0.4.0-rc.1 (`engines.dsh: ^0.4.0-rc.1`), fixing the incompatible-plugin refusal. No runtime code changes.
+
 ## 0.6.0 — 2026-12-28
 
 - Add per-model **data coverage**: usage coverage, TTFT coverage, TTFT/TPOT sample counts, and low-coverage highlighting in the model table.
