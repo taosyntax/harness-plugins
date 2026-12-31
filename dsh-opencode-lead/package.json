@@ -1,0 +1,69 @@
+{
+  "name": "dsh-opencode-lead",
+  "version": "0.4.0",
+  "description": "Model-agnostic Design & Acceptance Lead orchestrator for DeepSeek Harness: auto-manages opencode serve, isolated git worktrees, task DAGs, and GUI approval/review.",
+  "license": "MIT",
+  "author": "taosyntax",
+  "homepage": "https://github.com/taosyntax/harness-plugins/tree/main/dsh-opencode-lead#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/taosyntax/harness-plugins.git",
+    "directory": "dsh-opencode-lead"
+  },
+  "bugs": {
+    "url": "https://github.com/taosyntax/harness-plugins/issues"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh-plugin",
+    "opencode",
+    "orchestrator",
+    "worktree",
+    "dag"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "opencode-runtime.js",
+    "tracker.js",
+    "store.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "check": "node --check index.js && node --check opencode-runtime.js && node --check tracker.js && node --check store.js && node --check client.js"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1",
+    "node": ">=20.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}
